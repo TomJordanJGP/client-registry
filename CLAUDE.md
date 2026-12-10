@@ -28,7 +28,9 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   real client data in code, tests or commit messages. Internal documents, reports and downloads go in
   `internal/` (gitignored), the checklist in `tasks/` (gitignored). Run `scripts/leak_scan.py` before every
   push and push only when it is clean.
-- Who may sign in (editors, viewers) and the Jobiqo back-end address live in the app's secrets, not code.
+- Who may sign in lives in the app's secrets, not code: editors by name, viewers as a Google group
+  (members checked through Cloud Identity with the app's own account, which must be in the group).
+  The Jobiqo back-end address is in the secrets too.
 - Every change to the registry tables goes through `registry/writes.py` (one checked, logged transaction).
   No hand edits in the console, no other scripts writing to them.
 - User values reach SQL only as query parameters. Table names come from code.
