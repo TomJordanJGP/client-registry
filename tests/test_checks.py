@@ -15,13 +15,13 @@ def clients():
 
 def mapping():
     rows = [("m1", "81205", "Westmoor Children's Charity", "Ats client", 9001, "active"),
-            ("m2", "Highmoor Council", "Highmoor Council", "MyJobsScotland", 9002, "active"),
-            ("m3", "Cairn Housing Association", "Cairn Housing Association", "MyJobsScotland", None, "pending"),
+            ("m2", None, "Highmoor Council", "MyJobsScotland", 9002, "active"),
+            ("m3", None, "Cairn Housing Association", "MyJobsScotland", None, "pending"),
             ("m4", "80999", "Old account", "Ats client", 9003, "retired"),
             ("m5", "5629F8", "Example Agency", "Civil service scrape", 9003, "active")]
     df = pd.DataFrame(rows, columns=["mapping_id", "client_id", "client_org_name", "capture_method",
                                      "jobiqo_org_id", "status"])
-    df["client_key"] = df["client_id"].map(name_key)
+    df["client_key"] = df["client_id"].map(name_key).replace("", None)
     df["name_key"] = df["client_org_name"].map(name_key)
     return df
 
@@ -75,11 +75,13 @@ def test_id_rules():
 
 
 def test_name_rules():
-    assert check("Highmoor Council", "Highmoor Council", "All tribepad feed") == ["block"]   # name used
-    assert check("Highmoor Council", "Highmoor Council", "MyJobsScotland", exclude_mapping_id="m2") == []
-    assert check("Cairn Housing Association", "Cairn Housing Association", "Tribepad api") == ["block"]
-    assert check("HC", "Highmoor Council", "MyJobsScotland") == ["block"]   # Client_ID must be the name
-    assert check("Lowmoor Council", "Lowmoor Council", "MyJobsScotland") == []
+    assert check(None, "Highmoor Council", "All tribepad feed") == ["block"]       # name used
+    assert check(None, "Highmoor  Council.", "MyJobsScotland") == ["block"]        # compared tidied
+    assert check(None, "Highmoor Council", "MyJobsScotland", exclude_mapping_id="m2") == []
+    assert check(None, "Cairn Housing Association", "Tribepad api") == ["block"]   # pending row counts
+    assert check("Lowmoor Council", "Lowmoor Council", "MyJobsScotland") == ["block"]   # Client_ID stays blank
+    assert check(None, "Lowmoor Council", "MyJobsScotland") == []
+    assert check("81299", "Highmoor Council", "Ats client") == []     # an ID row may share a name
 
 
 def test_scrapes_need_no_key_and_names_may_repeat_by_id():

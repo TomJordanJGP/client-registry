@@ -34,7 +34,7 @@ def page() -> None:
         method = st.selectbox("Capture method", sorted(data.methods(), key=str.lower), index=None,
                               placeholder="Choose", key=k + "method")
     with c:
-        client_id = form_parts.client_id_field(method, name, k + "client_id")
+        client_id = form_parts.client_id_field(method, k + "client_id")
 
     st.divider()
     if not name and method is None:

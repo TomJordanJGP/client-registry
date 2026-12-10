@@ -40,7 +40,7 @@ def test_duplicate_id_or_name_is_refused_and_nothing_is_written(bqds):
 
 def test_new_client_takes_over_a_pending_row(bqds):
     cl, ds = bqds
-    mid = writes.add_mapping(cl, ds, "t", "Waiting Employer", "Waiting Employer", "MyJobsScotland", None)
+    mid = writes.add_mapping(cl, ds, "t", None, "Waiting Employer", "MyJobsScotland", None)
     assert rows(cl, ds, "client_mapping", f"mapping_id = '{mid}'").iloc[0]["status"] == "pending"
     writes.add_client(cl, ds, "t", 9005, "Waiting Employer", "jobsgopublic", "JGP Scrape | My Jobs Scotland",
                       pending_mapping_id=mid)
@@ -59,12 +59,15 @@ def test_bad_job_boards_or_output_feed_are_refused(bqds):
 def test_mapping_key_rules(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9007, "Keys Council", "jobsgopublic", None)
-    writes.add_mapping(cl, ds, "t", "Keys & District Council", "Keys & District Council", "MyJobsScotland", 9007)
-    with pytest.raises(RuleError, match="already in the mapping"):          # '&' and 'and' are one key
-        writes.add_mapping(cl, ds, "t", "Keys and District Council", "Keys and District Council",
-                           "All tribepad feed", 9007)
-    with pytest.raises(RuleError, match="is the name the source uses"):
+    writes.add_mapping(cl, ds, "t", None, "Keys & District Council", "MyJobsScotland", 9007)
+    with pytest.raises(RuleError, match="already in the mapping for a source that matches on names"):
+        writes.add_mapping(cl, ds, "t", None, "Keys and District Council", "All tribepad feed", 9007)
+    with pytest.raises(RuleError, match="leave the Client_ID blank"):
         writes.add_mapping(cl, ds, "t", "KDC", "Keys District", "MyJobsScotland", 9007)
+    writes.add_mapping(cl, ds, "t", "90072", "Keys and District Council", "Ats client", 9007)  # ID row: fine
+    writes.add_mapping(cl, ds, "t", "90072b", "Keys Council HR", "Ats client", 9007)
+    with pytest.raises(RuleError, match="already in the mapping"):
+        writes.add_mapping(cl, ds, "t", "90072", "Another Name", "Ats client", 9007)
     with pytest.raises(RuleError, match="capture method from the list"):
         writes.add_mapping(cl, ds, "t", "90071", "Keys Council", "Carrier pigeon", 9007)
     writes.add_mapping(cl, ds, "t", None, "Keys Council careers page", "Individual scrape", 9007)  # no key
@@ -100,9 +103,9 @@ def test_rename_client_and_retire_mapping(bqds):
 
 def test_pending_row_cannot_be_given_a_client_by_editing(bqds):
     cl, ds = bqds
-    mid = writes.add_mapping(cl, ds, "t", "Edit Pending", "Edit Pending", "MyJobsScotland", None)
+    mid = writes.add_mapping(cl, ds, "t", None, "Edit Pending", "MyJobsScotland", None)
     with pytest.raises(RuleError, match="Pending"):
-        writes.update_mapping(cl, ds, "t", mid, "Edit Pending", "Edit Pending", "MyJobsScotland", 9201)
+        writes.update_mapping(cl, ds, "t", mid, None, "Edit Pending", "MyJobsScotland", 9201)
 
 
 def test_lists_grow_without_duplicates(bqds):

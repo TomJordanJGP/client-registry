@@ -13,7 +13,8 @@ JOB_BOARD_VALUES = ("jobsgopublic", "lgjobs", "jobsgopublic,lgjobs")
 
 # What a capture method's Client_ID holds:
 #   id       the source's own ID (ATS account, Civil Service code). Required.
-#   name     the employer's name exactly as the source sends it. Required, and the same as the name.
+#   name     none: the source is matched on the employer's name as it sends it, so Client_ID stays blank
+#            and the name must be unique across name-matched rows.
 #   optional may be blank: the scraper sets the Jobiqo ID itself (or an ATS account if it posts through one).
 KEY_TYPES = ("id", "name", "optional")
 

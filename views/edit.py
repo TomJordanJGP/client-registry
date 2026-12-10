@@ -114,7 +114,7 @@ def edit_mapping() -> None:
         method = st.selectbox("Capture method", methods, placeholder="Choose", key=k + "method",
                               index=methods.index(now["method"]) if now["method"] in methods else None)
     with c:
-        client_id = form_parts.client_id_field(method, name, k + "client_id", current=now["client_id"])
+        client_id = form_parts.client_id_field(method, k + "client_id", current=now["client_id"])
     if pending:
         st.info("This employer is pending. Attach it to a client on the Pending page.")
         jobiqo_org_id = None

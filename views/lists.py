@@ -10,7 +10,7 @@ from views.form_parts import KEY_TYPE_HELP
 FORM = "lists_"
 KEY_TYPE_WORDS = {
     "id": "Client_ID is the source's ID",
-    "name": "Client_ID is the name the source sends",
+    "name": "No Client_ID: matched on the name the source sends",
     "optional": "Client_ID may be blank (scrapes)",
 }
 ADDED = {

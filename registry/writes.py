@@ -24,7 +24,7 @@ class RuleError(Exception):
 
 @dataclass(frozen=True)
 class NewMapping:
-    client_id: str | None      # for a name-matched capture method, the name itself
+    client_id: str | None      # blank for name-matched capture methods
     client_org_name: str
     capture_method: str
 
@@ -52,12 +52,17 @@ KEY_TYPE = "(SELECT key_type FROM `{ds}.capture_methods` WHERE capture_method = 
 
 MAPPING_CHECKS = (
     _fail(f"{KEY_TYPE} IS NULL", "Choose a capture method from the list.")
-    + _fail(f"@m_client_id IS NULL AND {KEY_TYPE} != 'optional'", "This capture method needs a Client_ID.")
-    + _fail(f"{KEY_TYPE} = 'name' AND @m_client_id != @m_name",
-            "For this capture method the Client_ID is the name the source uses.")
+    + _fail(f"@m_client_id IS NULL AND {KEY_TYPE} = 'id'", "This capture method needs a Client_ID.")
+    + _fail(f"@m_client_id IS NOT NULL AND {KEY_TYPE} = 'name'",
+            "For this capture method leave the Client_ID blank: the source is matched on its name.")
     + _fail("@m_client_key IS NOT NULL AND EXISTS (SELECT 1 FROM `{ds}.client_mapping`"
             " WHERE status != 'retired' AND client_key = @m_client_key AND mapping_id != @m_mapping_id)",
             "This Client_ID is already in the mapping.")
+    + _fail(f"{KEY_TYPE} = 'name' AND EXISTS (SELECT 1 FROM `{{ds}}.client_mapping` AS o"
+            " JOIN `{ds}.capture_methods` AS c ON c.capture_method = o.capture_method"
+            " WHERE c.key_type = 'name' AND o.status != 'retired' AND o.name_key = @m_name_key"
+            " AND o.mapping_id != @m_mapping_id)",
+            "This name is already in the mapping for a source that matches on names.")
     + _fail("@m_jobiqo_org_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `{ds}.client_list`"
             " WHERE jobiqo_org_id = @m_jobiqo_org_id AND status = 'active')",
             "That client is not active in the client list.")

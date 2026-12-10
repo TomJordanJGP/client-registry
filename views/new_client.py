@@ -60,7 +60,7 @@ def page() -> None:
             method = st.selectbox("Capture method", sorted(data.methods(), key=str.lower), index=None,
                                   placeholder="Choose", key=k + "method")
         with c:
-            client_id = form_parts.client_id_field(method, source_name, k + "client_id")
+            client_id = form_parts.client_id_field(method, k + "client_id")
         findings += check_mapping(client_id, source_name, method, mapping, data.methods())
         new_mapping = writes.NewMapping(client_id, source_name, method)
     elif choice == PENDING:

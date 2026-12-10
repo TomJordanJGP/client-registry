@@ -43,6 +43,7 @@ def _insert_bad_rows(cl, ds):
     rows = [row("a", "100", "A", "Ats client", 2), row("b", "100", "B", "Ats client", 2),
             row("c", None, "No Id", "Ats client", 2),
             row("d", "Highmoor", "Highmoor Council", "MyJobsScotland", 2),
+            row("k", None, "Highmoor  Council.", "All tribepad feed", 2),
             row("e", None, "Some Scrape", "Individual scrape", 2),
             row("f", "200", "Orphan", "Ats client", None),
             row("g", "300", "Pending With Id", "Ats client", 2, "pending"),
@@ -67,7 +68,8 @@ def test_problems_view_reports_every_rule(bqds):
         by_problem = problems.groupby("problem").size().to_dict()
         assert by_problem["Points to a client that is missing or retired"] == 1
         assert by_problem["Client_ID missing"] == 1               # the scrape row needs none
-        assert by_problem["Client_ID should be the name the source uses"] == 1
+        assert by_problem["Client_ID should be blank: the source matches on the name"] == 1
+        assert by_problem["Name appears more than once for sources matched on names"] == 1
         assert by_problem["Capture method missing or not on the list"] == 2
     finally:
         cl.delete_dataset(config.ds(ds), delete_contents=True, not_found_ok=True)

@@ -27,6 +27,8 @@ OLD_OUTPUT_FEEDS = {
     "Organic-1 backfill": "JGP Scrape | JGP Backfill (v3)",
     "Manual": None,
 }
+# Capture methods whose rows are matched on the employer's name (None: method not known yet, also by name).
+NAME_MATCHED = {m for m, t in config.STARTING_CAPTURE_METHODS.items() if t == "name"} | {None}
 ATS_DEFAULT = "Ats client"   # the old workbook can't say which ATS route a row uses; Tom refines in the app
 
 
@@ -127,45 +129,53 @@ def build(book: dict[str, pd.DataFrame], hq: pd.DataFrame | None = None) -> Firs
             report.append(f"Not loaded, unrecognised Client_ID {cid!r}: {name} -> {jid}")
             continue
         elif name_key(name) in mjs_keys:
-            row = (name, "MyJobsScotland")
+            row = (None, "MyJobsScotland")                       # matched on the name: no Client_ID
         elif scrape_method(old):
             row = (None, scrape_method(old))                     # scrapes have no key
         elif "tribepad" in (old or "").lower():
-            row = (name, "All tribepad feed")
+            row = (None, "All tribepad feed")
         elif old == "Civil Service":
             row = (None, "Civil service scrape")
             report.append(f"Civil Service row with no code (Problems: Client_ID missing): {name} -> {jid}")
         else:
-            row = (name, None)                                    # the name is the key; method unknown
+            row = (None, None)                                    # matched on the name; method unknown
             report.append(f"No capture method (Problems: capture method missing): {name} -> {jid}")
         rows.append(_mapping_row(row[0], name, row[1], jid, "active"))
 
-    keys = Counter(r["client_key"] for r in rows if r["client_key"])
+    # Rows with no Client_ID and no scrape method are matched on their name, so each name is loaded once.
+    named = Counter(r["name_key"] for r in rows if r["client_id"] is None and r["capture_method"] in NAME_MATCHED)
     for name, jid in zip(mjs_names, _values(mjs["jobiqo_id"], _int)):
-        if name and jid is not None and not keys[name_key(name)]:
-            rows.append(_mapping_row(name, name, "MyJobsScotland", jid, "active"))
-            keys[name_key(name)] += 1
+        if name and jid is not None and not named[name_key(name)]:
+            rows.append(_mapping_row(None, name, "MyJobsScotland", jid, "active"))
+            named[name_key(name)] += 1
             report.append(f"Added MyJobsScotland name row: {name} -> {jid}")
 
     client_keys = clients["name_key"].tolist()
     for name in _values(lst.loc[lst["_id"].isna(), "Jobiqo_Org_Name"]):
         if not name:
             continue
-        if keys[name_key(name)]:
+        if named[name_key(name)]:
             report.append(f"Pending employer already in the mapping, skipped: {name}")
             continue
-        rows.append(_mapping_row(name, name, "MyJobsScotland", None, "pending"))
-        keys[name_key(name)] += 1
+        rows.append(_mapping_row(None, name, "MyJobsScotland", None, "pending"))
+        named[name_key(name)] += 1
         for i, score in similar(name_key(name), client_keys, cutoff=config.SIMILAR_CONFIRM, limit=1):
             report.append(f"Suggestion: pending '{name}' looks like client "
                           f"'{clients.iloc[i]['jobiqo_org_name']}' ({clients.iloc[i]['jobiqo_org_id']}),"
                           f" score {score}")
 
+    keys = Counter(r["client_key"] for r in rows if r["client_key"])
     for key, n in keys.items():
         if n > 1:
             names = [f"{r['client_org_name']} -> {r['jobiqo_org_id']}" for r in rows if r["client_key"] == key]
             report.append(f"Client_ID used {n} times (Problems: Client_ID appears more than once): "
                           + " | ".join(names))
+    for key, n in named.items():
+        if n > 1:
+            names = [f"{r['client_org_name']} -> {r['jobiqo_org_id']}" for r in rows
+                     if r["name_key"] == key and r["client_id"] is None and r["capture_method"] in NAME_MATCHED]
+            report.append(f"Name used {n} times by rows matched on name (Problems once they have a "
+                          "name-matched capture method): " + " | ".join(names))
 
     mapping = pd.DataFrame(rows, columns=list(_mapping_row(None, "", "", None, "").keys()))
     mapping["jobiqo_org_id"] = mapping["jobiqo_org_id"].astype("Int64")

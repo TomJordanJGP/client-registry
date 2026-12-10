@@ -49,13 +49,19 @@ SELECT 4, 'Client_ID appears more than once', 'client_mapping', ANY_VALUE(client
        STRING_AGG(CONCAT(client_org_name, ' -> ', IFNULL(CAST(jobiqo_org_id AS STRING), 'pending')), ' | ')
 FROM m WHERE client_key IS NOT NULL GROUP BY client_key HAVING COUNT(*) > 1
 UNION ALL
+SELECT 4, 'Name appears more than once for sources matched on names', 'client_mapping',
+       ANY_VALUE(client_org_name),
+       STRING_AGG(CONCAT(client_org_name, ' [', capture_method, '] -> ',
+                         IFNULL(CAST(jobiqo_org_id AS STRING), 'pending')), ' | ')
+FROM m WHERE key_type = 'name' GROUP BY name_key HAVING COUNT(*) > 1
+UNION ALL
 SELECT 5, 'Client_ID missing', 'client_mapping', mapping_id,
        CONCAT(client_org_name, ' (', capture_method, ')')
-FROM m WHERE client_id IS NULL AND key_type IN ('id', 'name')
+FROM m WHERE client_id IS NULL AND key_type = 'id'
 UNION ALL
-SELECT 5, 'Client_ID should be the name the source uses', 'client_mapping', mapping_id,
+SELECT 5, 'Client_ID should be blank: the source matches on the name', 'client_mapping', mapping_id,
        CONCAT(client_id, ' / ', client_org_name)
-FROM m WHERE key_type = 'name' AND client_id != client_org_name
+FROM m WHERE key_type = 'name' AND client_id IS NOT NULL
 UNION ALL
 SELECT 6, 'Active row without a client', 'client_mapping', mapping_id, client_org_name
 FROM m WHERE status = 'active' AND jobiqo_org_id IS NULL

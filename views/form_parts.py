@@ -10,21 +10,21 @@ from views import data
 
 KEY_TYPE_HELP = {
     "id": "Client_ID is the source's own ID (ATS account, Civil Service code).",
-    "name": "Client_ID is the name the source sends.",
+    "name": "No Client_ID: the source is matched on the name it uses.",
     "optional": "Client_ID may be blank: the scraper sets the Jobiqo ID itself.",
 }
 
 
-def client_id_field(method: str | None, source_name: str, key: str, current: str | None = None) -> str | None:
-    """The Client_ID input for a capture method: typed for id/optional methods, the source name for name ones.
+def client_id_field(method: str | None, key: str, current: str | None = None) -> str | None:
+    """The Client_ID input for a capture method: typed for id/optional methods, blank for name-matched ones.
     `current` pre-fills it when editing a row."""
     key_type = data.methods().get(method or "")
     if key_type is None:
         return None
     if key_type == "name":
-        st.text_input("Client_ID", value=source_name, disabled=True)   # no key: follows the source name
+        st.text_input("Client_ID", value="", placeholder="Blank", disabled=True, key=key + "_blank")
         st.caption(KEY_TYPE_HELP[key_type])
-        return source_name
+        return None
     label = "Client_ID" if key_type == "id" else "Client_ID (optional)"
     client_id = st.text_input(label, value=current or "", key=key).strip() or None
     st.caption(KEY_TYPE_HELP[key_type])

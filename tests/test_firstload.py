@@ -69,10 +69,10 @@ def test_capture_method_and_client_id_per_row():
     assert key(mapping_row(load, "Northvale Borough Council")) == ("Individual scrape", "5")
     assert key(mapping_row(load, "Some CS Body")) == ("Civil service scrape", "302122")
     assert key(mapping_row(load, "Example PCC Recruitment")) == ("Ats client", "77")
-    assert key(mapping_row(load, "Eastport Council")) == ("All tribepad feed", "Eastport Council")
+    assert key(mapping_row(load, "Eastport Council")) == ("All tribepad feed", None)
     assert key(mapping_row(load, "Westmoor Scrape")) == ("N8N", None)
     assert key(mapping_row(load, "Example CS Office")) == ("Civil service scrape", None)
-    assert key(mapping_row(load, "Example PCC")) == (None, "Example PCC")     # name is the key
+    assert key(mapping_row(load, "Example PCC")) == (None, None)     # matched on name: no Client_ID
     assert "Odd" not in set(load.mapping["client_org_name"])
 
 
@@ -81,8 +81,8 @@ def test_myjobscotland_rows_and_pending():
     m = load.mapping
     mjs = m[m["capture_method"] == "MyJobsScotland"].set_index("client_org_name")
     assert mjs.loc["Harbour Investigations and Review Commissioner", "status"] == "active"
-    assert mjs.loc["Harbour Investigations and Review Commissioner", "client_id"] == \
-        "Harbour Investigations and Review Commissioner"
+    assert pd.isna(mjs.loc["Harbour Investigations and Review Commissioner", "client_id"])
+    assert mjs["client_id"].isna().all() and mjs["client_key"].isna().all()
     assert mjs.loc["Glen Housing Association", "status"] == "pending"
     assert "Harbour Investigations & Review Commissioner" not in mjs.index   # same key: skipped
     report = "\n".join(load.report)
@@ -90,9 +90,13 @@ def test_myjobscotland_rows_and_pending():
     assert "Suggestion: pending 'Northvale Borough Council.'" in report
 
 
-def test_repeated_client_ids_are_loaded_and_reported():
-    load = build(book())
-    assert (load.mapping["client_key"] == "st marys school").sum() == 2
+def test_repeated_names_and_client_ids_are_loaded_and_reported():
+    b = book()
+    b["Master_Client_Mapping"].loc[0, "Client_ID"] = "77"          # Northvale now shares account 77
+    load = build(b)
+    assert (load.mapping["name_key"] == "st marys school").sum() == 2
+    assert (load.mapping["client_key"] == "77").sum() == 2
+    assert any(line.startswith("Name used 2 times by rows matched on name") for line in load.report)
     assert any(line.startswith("Client_ID used 2 times") for line in load.report)
 
 

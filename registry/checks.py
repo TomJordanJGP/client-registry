@@ -77,17 +77,29 @@ def check_mapping(client_id: str | None, name: str, capture_method: str | None, 
     if not name:
         return [Finding("block", "Enter the name the source uses.")]
     client_id = (client_id or "").strip() or None
-    if client_id is None and key_type != "optional":
+    if client_id is None and key_type == "id":
         return [Finding("block", f"{capture_method} rows need a Client_ID.")]
-    if key_type == "name" and client_id != name:
-        return [Finding("block", f"For {capture_method} the Client_ID is the name the source uses.")]
+    if client_id is not None and key_type == "name":
+        return [Finding("block", f"For {capture_method} leave the Client_ID blank: the source is matched "
+                                 "on the name it uses.")]
+    others = mapping[(mapping["status"] != "retired") & (mapping["mapping_id"] != exclude_mapping_id)]
+    if key_type == "name":                    # the name is what the source is matched on, so it must be unique
+        named = others[others["capture_method"].map(methods) == "name"]
+        clash = named[named["name_key"] == name_key(name)]
+        if len(clash):
+            row = clash.iloc[0]
+            return [Finding("block", f"'{row['client_org_name']}' is already in the mapping for "
+                                     f"{row['capture_method']} ({_owner(row)}).")]
+        return []
     if client_id is None:
         return []
-    others = mapping[(mapping["status"] != "retired") & (mapping["mapping_id"] != exclude_mapping_id)]
     clash = others[others["client_key"] == name_key(client_id)]
     if len(clash):
         row = clash.iloc[0]
-        owner = "a pending employer" if row["status"] == "pending" else f"Jobiqo ID {row['jobiqo_org_id']}"
         return [Finding("block", f"Client_ID '{row['client_id']}' is already used ({row['client_org_name']}, "
-                                 f"{owner}).")]
+                                 f"{_owner(row)}).")]
     return []
+
+
+def _owner(row) -> str:
+    return "a pending employer" if row["status"] == "pending" else f"Jobiqo ID {row['jobiqo_org_id']}"
