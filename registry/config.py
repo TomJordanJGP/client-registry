@@ -1,0 +1,57 @@
+"""Names and fixed settings for the client registry."""
+from __future__ import annotations
+
+import os
+
+PROJECT = "site-monitoring-421401"
+LOCATION = "EU"
+LIVE_DATASET = "client_registry"
+DEV_DATASET = "client_registry_dev"
+
+JOB_BOARDS = ("jobsgopublic", "lgjobs")
+JOB_BOARD_VALUES = ("jobsgopublic", "lgjobs", "jobsgopublic,lgjobs")
+
+# What a capture method's Client_ID holds:
+#   id       the source's own ID (ATS account, Civil Service code). Required.
+#   name     the employer's name exactly as the source sends it. Required, and the same as the name.
+#   optional may be blank: the scraper sets the Jobiqo ID itself (or an ATS account if it posts through one).
+KEY_TYPES = ("id", "name", "optional")
+
+# The lists a new dataset starts with. They live in the capture_methods and output_feeds tables, and the
+# editor adds to them on the Lists page; changing these only affects datasets created afterwards.
+STARTING_CAPTURE_METHODS = {
+    "API into ats": "id",
+    "Feed into ats": "id",
+    "Ats client": "id",
+    "Civil service scrape": "id",
+    "Tribepad api": "name",
+    "All tribepad feed": "name",
+    "MyJobsScotland": "name",
+    "Individual scrape": "optional",
+    "N8N": "optional",
+}
+STARTING_OUTPUT_FEEDS = (
+    "JGP ATS",
+    "JGP Scrape",
+    "JGP | Falkland Island",
+    "JGP Scrape | JGP Backfill (v3)",
+    "JGP Scrape | My Jobs Scotland",
+    "JGP scrape | Civil Service Jobs UK",
+    "JGP scrape | JGP London",
+    "JGP ATS Organic Feed",
+    "JGP scrape | JGP Backfill",
+    "JGP External ATS | Tribepad",
+)
+
+SIMILAR_SHOW = 80     # similar names at or above this score are shown
+SIMILAR_CONFIRM = 92  # at or above this the user must confirm it is a different organisation
+
+
+def dataset() -> str:
+    """The dataset this process works on. The live app sets REGISTRY_DATASET=client_registry."""
+    return os.environ.get("REGISTRY_DATASET", DEV_DATASET)
+
+
+def ds(dataset_name: str) -> str:
+    """Fully qualified dataset for SQL: project.dataset."""
+    return f"{PROJECT}.{dataset_name}"
