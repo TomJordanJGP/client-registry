@@ -1,0 +1,172 @@
+"""Every change to the registry tables goes through here.
+
+Each function runs ONE BigQuery transaction: update the lock row (so saves run one at a time), check the
+rules, write, log the change. A failed check raises inside the transaction, BigQuery rolls the whole
+transaction back, and the caller gets a RuleError with a message fit to show the user.
+"""
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass
+
+from google.api_core.exceptions import GoogleAPICallError
+from google.cloud import bigquery
+
+from . import config
+from .bq import A, I, S, render, run
+from .names import name_key
+
+
+class RuleError(Exception):
+    """A save was refused; str(error) is the reason in plain English."""
+
+
+@dataclass(frozen=True)
+class NewMapping:
+    client_id: str | None      # for a name-matched capture method, the name itself
+    client_org_name: str
+    capture_method: str
+
+
+def _fail(condition: str, message: str) -> str:
+    assert "'" not in message, "keep rule messages free of apostrophes (they sit in a SQL string)"
+    return f"IF {condition} THEN RAISE USING MESSAGE = 'RULE: {message}'; END IF;\n"
+
+
+def _exists(table: str, where: str, message: str) -> str:
+    return _fail(f"NOT EXISTS (SELECT 1 FROM `{{ds}}.{table}` WHERE {where})", message)
+
+
+CLIENT_CHECKS = (
+    _fail("IFNULL(@c_job_boards, '') NOT IN UNNEST(@job_board_values)",
+          "Choose jobsgopublic, lgjobs or both.")
+    + _fail("@c_output_feed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `{ds}.output_feeds`"
+            " WHERE output_feed = @c_output_feed)", "Choose an output feed from the list.")
+    + _fail("EXISTS (SELECT 1 FROM `{ds}.client_list` "
+            "WHERE name_key = @c_name_key AND jobiqo_org_id != @c_jobiqo_org_id)",
+            "Another client already has this name.")
+)
+
+KEY_TYPE = "(SELECT key_type FROM `{ds}.capture_methods` WHERE capture_method = @m_capture_method)"
+
+MAPPING_CHECKS = (
+    _fail(f"{KEY_TYPE} IS NULL", "Choose a capture method from the list.")
+    + _fail(f"@m_client_id IS NULL AND {KEY_TYPE} != 'optional'", "This capture method needs a Client_ID.")
+    + _fail(f"{KEY_TYPE} = 'name' AND @m_client_id != @m_name",
+            "For this capture method the Client_ID is the name the source uses.")
+    + _fail("@m_client_key IS NOT NULL AND EXISTS (SELECT 1 FROM `{ds}.client_mapping`"
+            " WHERE status != 'retired' AND client_key = @m_client_key AND mapping_id != @m_mapping_id)",
+            "This Client_ID is already in the mapping.")
+    + _fail("@m_jobiqo_org_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `{ds}.client_list`"
+            " WHERE jobiqo_org_id = @m_jobiqo_org_id AND status = 'active')",
+            "That client is not active in the client list.")
+)
+
+LOG = "INSERT INTO `{ds}.change_log` (changed_at, changed_by, table_name, row_key, action, before, after)\n"
+
+
+def _common(user: str) -> list:
+    return [S("user", user), A("job_board_values", config.JOB_BOARD_VALUES)]
+
+
+def _client_params(jobiqo_org_id: int, name: str, job_boards: str | None,
+                   output_feed: str | None) -> list:
+    return [I("c_jobiqo_org_id", jobiqo_org_id), S("c_name", name.strip()),
+            S("c_name_key", name_key(name)), S("c_job_boards", job_boards or None),
+            S("c_output_feed", output_feed or None)]
+
+
+def _mapping_params(mapping_id: str, client_id: str | None, name: str, capture_method: str,
+                    jobiqo_org_id: int | None) -> list:
+    client_id = (client_id or "").strip() or None
+    return [S("m_mapping_id", mapping_id), S("m_client_id", client_id),
+            S("m_client_key", name_key(client_id) or None), S("m_name", name.strip()),
+            S("m_name_key", name_key(name)), S("m_capture_method", capture_method),
+            I("m_jobiqo_org_id", jobiqo_org_id),
+            S("m_status", "active" if jobiqo_org_id is not None else "pending")]
+
+
+INSERT_MAPPING = MAPPING_CHECKS + """
+INSERT INTO `{ds}.client_mapping` (mapping_id, client_id, client_key, client_org_name, name_key,
+  capture_method, jobiqo_org_id, status, created_at, created_by, updated_at, updated_by)
+VALUES (@m_mapping_id, @m_client_id, @m_client_key, @m_name, @m_name_key, @m_capture_method,
+  @m_jobiqo_org_id, @m_status, CURRENT_TIMESTAMP(), @user, CURRENT_TIMESTAMP(), @user);
+""" + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'client_mapping', @m_mapping_id, 'add', NULL,
+  TO_JSON(STRUCT(@m_client_id AS client_id, @m_name AS client_org_name, @m_capture_method AS capture_method,
+                 @m_jobiqo_org_id AS jobiqo_org_id, @m_status AS status)));
+"""
+
+ACTIVATE = (
+    _exists("client_mapping", "mapping_id = @p_mapping_id AND status = 'pending'",
+            "That row is no longer pending.")
+    + _exists("client_list", "jobiqo_org_id = @p_jobiqo_org_id AND status = 'active'",
+              "That client is not active in the client list.")
+    + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_mapping', mapping_id, 'activate', TO_JSON(t),
+  TO_JSON(STRUCT(@p_jobiqo_org_id AS jobiqo_org_id, 'active' AS status))
+FROM `{ds}.client_mapping` AS t WHERE mapping_id = @p_mapping_id;
+UPDATE `{ds}.client_mapping`
+SET jobiqo_org_id = @p_jobiqo_org_id, status = 'active', updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE mapping_id = @p_mapping_id;
+""")
+
+
+def _save(cl: bigquery.Client, dataset: str, body: str, params: list) -> None:
+    sql = render("BEGIN TRANSACTION;\n"
+                 "UPDATE `{ds}.write_lock` SET locked_at = CURRENT_TIMESTAMP(), locked_by = @user"
+                 " WHERE lock_id = 1;\n" + body + "COMMIT TRANSACTION;\n", dataset)
+    used = [p for p in params if re.search(rf"@{p.name}\b", sql)]   # send only parameters the SQL uses
+    try:
+        run(cl, sql, used)
+    except GoogleAPICallError as error:
+        message = str(error)
+        if "RULE: " in message:
+            reason = re.split(r" at \[|\n", message.split("RULE: ", 1)[1])[0]
+            raise RuleError(reason.strip()) from error
+        if "concurrent" in message.lower():
+            raise RuleError("Someone else saved a change at the same moment. Please save again.") from error
+        raise
+
+
+def add_client(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int, name: str,
+               job_boards: str | None, output_feed: str | None, mapping: NewMapping | None = None,
+               pending_mapping_id: str | None = None) -> None:
+    """Add a client; optionally add its first mapping row, or take over a pending row (not both)."""
+    if mapping and pending_mapping_id:
+        raise ValueError("give a new mapping or a pending row, not both")
+    body = CLIENT_CHECKS + _fail(
+        "EXISTS (SELECT 1 FROM `{ds}.client_list` WHERE jobiqo_org_id = @c_jobiqo_org_id)",
+        "This Jobiqo ID is already in the client list.") + """
+INSERT INTO `{ds}.client_list` (jobiqo_org_id, jobiqo_org_name, name_key, job_boards, output_feed, status,
+  created_at, created_by, updated_at, updated_by)
+VALUES (@c_jobiqo_org_id, @c_name, @c_name_key, @c_job_boards, @c_output_feed, 'active',
+  CURRENT_TIMESTAMP(), @user, CURRENT_TIMESTAMP(), @user);
+""" + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'client_list', CAST(@c_jobiqo_org_id AS STRING), 'add', NULL,
+  TO_JSON(STRUCT(@c_jobiqo_org_id AS jobiqo_org_id, @c_name AS jobiqo_org_name,
+                 @c_job_boards AS job_boards, @c_output_feed AS output_feed)));
+"""
+    params = _common(user) + _client_params(jobiqo_org_id, name, job_boards, output_feed)
+    if mapping:
+        body += INSERT_MAPPING
+        params += _mapping_params(str(uuid.uuid4()), mapping.client_id, mapping.client_org_name,
+                                  mapping.capture_method, jobiqo_org_id)
+    if pending_mapping_id:
+        body += ACTIVATE
+        params += [S("p_mapping_id", pending_mapping_id), I("p_jobiqo_org_id", jobiqo_org_id)]
+    _save(cl, dataset, body, params)
+
+
+def add_mapping(cl: bigquery.Client, dataset: str, user: str, client_id: str | None, name: str,
+                capture_method: str, jobiqo_org_id: int | None) -> str:
+    """Add a mapping row; with no Jobiqo ID it is saved as pending. Returns its mapping_id."""
+    mapping_id = str(uuid.uuid4())
+    _save(cl, dataset, INSERT_MAPPING,
+          _common(user) + _mapping_params(mapping_id, client_id, name, capture_method, jobiqo_org_id))
+    return mapping_id
+
+
+def activate_mapping(cl: bigquery.Client, dataset: str, user: str, mapping_id: str,
+                     jobiqo_org_id: int) -> None:
+    """Attach a pending row to an existing client."""
+    _save(cl, dataset, ACTIVATE,
+          _common(user) + [S("p_mapping_id", mapping_id), I("p_jobiqo_org_id", jobiqo_org_id)])
