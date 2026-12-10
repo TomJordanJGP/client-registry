@@ -1,0 +1,92 @@
+CREATE OR REPLACE VIEW `{ds}.master_client_list` AS
+SELECT
+  c.jobiqo_org_id, c.jobiqo_org_name, c.job_boards, c.output_feed, c.status,
+  d.government_code, d.client_type, d.nation, d.council_tier, d.ats_platform, d.careers_url,
+  d.paid_feed, d.hq_street, d.hq_city, d.hq_county, d.hq_postcode, d.hq_region, d.hq_country,
+  d.hq_website,
+  m.capture_methods, m.client_ids, m.mapping_rows
+FROM `{ds}.client_list` AS c
+LEFT JOIN `{ds}.client_details` AS d ON d.jobiqo_org_id = c.jobiqo_org_id
+LEFT JOIN (
+  SELECT jobiqo_org_id,
+         STRING_AGG(DISTINCT capture_method, ', ' ORDER BY capture_method) AS capture_methods,
+         STRING_AGG(client_id, ', ' ORDER BY client_id) AS client_ids,
+         COUNT(*) AS mapping_rows
+  FROM `{ds}.client_mapping`
+  WHERE status = 'active'
+  GROUP BY jobiqo_org_id
+) AS m ON m.jobiqo_org_id = c.jobiqo_org_id;
+
+CREATE OR REPLACE VIEW `{ds}.master_client_mapping` AS
+SELECT
+  m.mapping_id, m.client_id, m.client_org_name, m.capture_method, m.status, m.jobiqo_org_id,
+  c.jobiqo_org_name, c.job_boards, c.output_feed
+FROM `{ds}.client_mapping` AS m
+LEFT JOIN `{ds}.client_list` AS c ON c.jobiqo_org_id = m.jobiqo_org_id;
+
+CREATE OR REPLACE VIEW `{ds}.problems` AS
+WITH
+  c AS (SELECT * FROM `{ds}.client_list`),
+  m AS (
+    SELECT mm.*, cm.key_type
+    FROM `{ds}.client_mapping` AS mm
+    LEFT JOIN `{ds}.capture_methods` AS cm ON cm.capture_method = mm.capture_method
+    WHERE mm.status != 'retired'
+  )
+SELECT 1 AS rule, 'Jobiqo ID appears more than once' AS problem, 'client_list' AS table_name,
+       CAST(jobiqo_org_id AS STRING) AS row_key, STRING_AGG(jobiqo_org_name, ' | ') AS detail
+FROM c GROUP BY jobiqo_org_id HAVING COUNT(*) > 1
+UNION ALL
+SELECT 2, 'Client name appears more than once', 'client_list', ANY_VALUE(jobiqo_org_name),
+       STRING_AGG(CAST(jobiqo_org_id AS STRING), ', ')
+FROM c GROUP BY name_key HAVING COUNT(*) > 1
+UNION ALL
+SELECT 3, 'Job boards missing or not valid', 'client_list', CAST(jobiqo_org_id AS STRING),
+       CONCAT(jobiqo_org_name, ': ', IFNULL(job_boards, '(blank)'))
+FROM c WHERE status = 'active' AND IFNULL(job_boards, '') NOT IN ({job_board_values})
+UNION ALL
+SELECT 4, 'Client_ID appears more than once', 'client_mapping', ANY_VALUE(client_id),
+       STRING_AGG(CONCAT(client_org_name, ' -> ', IFNULL(CAST(jobiqo_org_id AS STRING), 'pending')), ' | ')
+FROM m WHERE client_key IS NOT NULL GROUP BY client_key HAVING COUNT(*) > 1
+UNION ALL
+SELECT 5, 'Client_ID missing', 'client_mapping', mapping_id,
+       CONCAT(client_org_name, ' (', capture_method, ')')
+FROM m WHERE client_id IS NULL AND key_type IN ('id', 'name')
+UNION ALL
+SELECT 5, 'Client_ID should be the name the source uses', 'client_mapping', mapping_id,
+       CONCAT(client_id, ' / ', client_org_name)
+FROM m WHERE key_type = 'name' AND client_id != client_org_name
+UNION ALL
+SELECT 6, 'Active row without a client', 'client_mapping', mapping_id, client_org_name
+FROM m WHERE status = 'active' AND jobiqo_org_id IS NULL
+UNION ALL
+SELECT 6, 'Pending row already has a Jobiqo ID', 'client_mapping', mapping_id, client_org_name
+FROM m WHERE status = 'pending' AND jobiqo_org_id IS NOT NULL
+UNION ALL
+SELECT 6, 'Points to a client that is missing or retired', 'client_mapping', m.mapping_id,
+       CONCAT(m.client_org_name, ' -> ', CAST(m.jobiqo_org_id AS STRING))
+FROM m LEFT JOIN c ON c.jobiqo_org_id = m.jobiqo_org_id AND c.status = 'active'
+WHERE m.status = 'active' AND m.jobiqo_org_id IS NOT NULL AND c.jobiqo_org_id IS NULL
+UNION ALL
+SELECT 7, 'Capture method missing or not on the list', 'client_mapping', mapping_id,
+       CONCAT(client_org_name, ': ', IFNULL(capture_method, '(blank)'))
+FROM m WHERE key_type IS NULL
+UNION ALL
+SELECT 7, 'Output feed not on the list', 'client_list', CAST(c.jobiqo_org_id AS STRING), c.output_feed
+FROM c LEFT JOIN `{ds}.output_feeds` AS f ON f.output_feed = c.output_feed
+WHERE c.output_feed IS NOT NULL AND f.output_feed IS NULL
+UNION ALL
+SELECT 7, 'Status not valid', 'client_list', CAST(jobiqo_org_id AS STRING), status
+FROM c WHERE status NOT IN ('active', 'retired')
+UNION ALL
+SELECT 7, 'Status not valid', 'client_mapping', mapping_id, status
+FROM m WHERE status NOT IN ('pending', 'active')
+UNION ALL
+SELECT 8, 'Details for a client not in the client list', 'client_details',
+       CAST(d.jobiqo_org_id AS STRING), ''
+FROM `{ds}.client_details` AS d LEFT JOIN c ON c.jobiqo_org_id = d.jobiqo_org_id
+WHERE c.jobiqo_org_id IS NULL
+UNION ALL
+SELECT 8, 'Details appear more than once', 'client_details', CAST(jobiqo_org_id AS STRING),
+       CAST(COUNT(*) AS STRING)
+FROM `{ds}.client_details` GROUP BY jobiqo_org_id HAVING COUNT(*) > 1;
