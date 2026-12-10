@@ -6,6 +6,9 @@ tasks/
 service_account.json
 *.json.key
 .streamlit/secrets.toml
+# Google sign-in client and service account key downloads
+client_secret_*.json
+*-key.json
 .env
 
 # Data: workbook exports, load reports, anything downloaded (may hold staff emails)
