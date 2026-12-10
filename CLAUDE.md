@@ -15,6 +15,10 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   public repo TomJordanJGP/client-registry). Live `client_registry` loaded from the workbook on 10 Dec:
   2,683 clients, 3,264 mapping rows (282 pending), 83 rule problems; identical to the approved dev load.
   Left for Tom: sign-in checks, spot-check clients, archive the workbook (Task 18 steps 4-5).
+- **Client statuses LIVE (10 Dec):** new / active / dormant / merged / dissolved / dissolved_posting +
+  status_since, loaded by `scripts/load_statuses.py` from Tom's reviewed list (1,054 active, 1,516 dormant,
+  49 merged, 58 dissolved, 6 still posting; live = dev row for row). People set statuses; the registry holds
+  no job data. Parked: a daily refresh from JPD, the feed monitor reading statuses, bulk upload.
 
 ## Where it lives
 
