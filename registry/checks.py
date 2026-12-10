@@ -1,0 +1,93 @@
+"""Checks shown while the user fills in a form. writes.py enforces the same rules when saving."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+import pandas as pd
+
+from . import config
+from .names import name_key, similar
+
+
+@dataclass(frozen=True)
+class Finding:
+    level: str    # "block" (can't save), "confirm" (must tick to save) or "info"
+    message: str
+
+
+def parse_jobiqo_id(text: str | None) -> int | None:
+    """A Jobiqo organisation ID from a number or a pasted Jobiqo link (.../group/<id>/...)."""
+    text = (text or "").strip()
+    if text.isdigit():
+        return int(text)
+    match = re.search(r"/group/(\d+)(?:/|$|\?)", text)
+    return int(match.group(1)) if match else None
+
+
+def similar_names(name: str, clients: pd.DataFrame, mapping: pd.DataFrame) -> pd.DataFrame:
+    """Existing client names and non-retired mapping names that look like `name`, best first."""
+    live = mapping[mapping["status"] != "retired"]
+    pool = pd.concat([
+        pd.DataFrame({"name": clients["jobiqo_org_name"], "name_key": clients["name_key"],
+                      "where": "Client list", "jobiqo_org_id": clients["jobiqo_org_id"],
+                      "mapping_id": None}),
+        pd.DataFrame({"name": live["client_org_name"], "name_key": live["name_key"],
+                      "where": live["status"].map({"pending": "Pending mapping", "active": "Mapping"}),
+                      "jobiqo_org_id": live["jobiqo_org_id"], "mapping_id": live["mapping_id"]}),
+    ], ignore_index=True)
+    hits = similar(name_key(name), pool["name_key"].tolist(), cutoff=config.SIMILAR_SHOW, limit=10)
+    found = pool.iloc[[i for i, _ in hits]].copy()
+    found["score"] = [score for _, score in hits]
+    return found.drop(columns="name_key").reset_index(drop=True)
+
+
+def check_new_client(jobiqo_org_id: int | None, name: str, clients: pd.DataFrame,
+                     mapping: pd.DataFrame) -> list[Finding]:
+    if jobiqo_org_id is None:
+        return [Finding("block", "Enter the Jobiqo ID, or paste the organisation's Jobiqo link.")]
+    if not (name or "").strip():
+        return [Finding("block", "Enter the organisation's name as it is on Jobiqo.")]
+    out: list[Finding] = []
+    same_id = clients[clients["jobiqo_org_id"] == jobiqo_org_id]
+    if len(same_id):
+        out.append(Finding("block", f"Jobiqo ID {jobiqo_org_id} is already in the client list as "
+                                    f"'{same_id.iloc[0]['jobiqo_org_name']}'."))
+    key = name_key(name)
+    same_name = clients[clients["name_key"] == key]
+    if len(same_name):
+        out.append(Finding("block", f"'{same_name.iloc[0]['jobiqo_org_name']}' (ID "
+                                    f"{same_name.iloc[0]['jobiqo_org_id']}) already has this name."))
+    close = similar_names(name, clients, mapping)
+    close = close[(close["where"] == "Client list") & (close["score"] >= config.SIMILAR_CONFIRM)
+                  & (close["name"].map(name_key) != key)]
+    if len(close):
+        out.append(Finding("confirm", "Very close to: " + "; ".join(
+            f"{r.name} (ID {r.jobiqo_org_id})" for r in close.itertuples())))
+    return out
+
+
+def check_mapping(client_id: str | None, name: str, capture_method: str | None, mapping: pd.DataFrame,
+                  methods: dict[str, str], exclude_mapping_id: str | None = None) -> list[Finding]:
+    """`methods` maps each capture method on the list to its key type (see config.KEY_TYPES)."""
+    key_type = methods.get(capture_method or "")
+    if key_type is None:
+        return [Finding("block", "Choose a capture method from the list.")]
+    name = (name or "").strip()
+    if not name:
+        return [Finding("block", "Enter the name the source uses.")]
+    client_id = (client_id or "").strip() or None
+    if client_id is None and key_type != "optional":
+        return [Finding("block", f"{capture_method} rows need a Client_ID.")]
+    if key_type == "name" and client_id != name:
+        return [Finding("block", f"For {capture_method} the Client_ID is the name the source uses.")]
+    if client_id is None:
+        return []
+    others = mapping[(mapping["status"] != "retired") & (mapping["mapping_id"] != exclude_mapping_id)]
+    clash = others[others["client_key"] == name_key(client_id)]
+    if len(clash):
+        row = clash.iloc[0]
+        owner = "a pending employer" if row["status"] == "pending" else f"Jobiqo ID {row['jobiqo_org_id']}"
+        return [Finding("block", f"Client_ID '{row['client_id']}' is already used ({row['client_org_name']}, "
+                                 f"{owner}).")]
+    return []

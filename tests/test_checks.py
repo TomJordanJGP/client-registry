@@ -1,0 +1,88 @@
+import pandas as pd
+
+from registry import config
+from registry.checks import check_mapping, check_new_client, parse_jobiqo_id, similar_names
+from registry.names import name_key
+
+METHODS = config.STARTING_CAPTURE_METHODS
+
+
+def clients():
+    names = ["Northvale Council", "Harbour Investigations and Review Commissioner", "Calder Housing Association"]
+    return pd.DataFrame({"jobiqo_org_id": [9001, 9002, 9003], "jobiqo_org_name": names,
+                         "name_key": [name_key(n) for n in names], "status": ["active"] * 3})
+
+
+def mapping():
+    rows = [("m1", "81205", "Westmoor Children's Charity", "Ats client", 9001, "active"),
+            ("m2", "Highmoor Council", "Highmoor Council", "MyJobsScotland", 9002, "active"),
+            ("m3", "Cairn Housing Association", "Cairn Housing Association", "MyJobsScotland", None, "pending"),
+            ("m4", "80999", "Old account", "Ats client", 9003, "retired"),
+            ("m5", "5629F8", "Example Agency", "Civil service scrape", 9003, "active")]
+    df = pd.DataFrame(rows, columns=["mapping_id", "client_id", "client_org_name", "capture_method",
+                                     "jobiqo_org_id", "status"])
+    df["client_key"] = df["client_id"].map(name_key)
+    df["name_key"] = df["client_org_name"].map(name_key)
+    return df
+
+
+def levels(findings):
+    return [f.level for f in findings]
+
+
+def check(client_id, name, method, **kw):
+    return levels(check_mapping(client_id, name, method, mapping(), METHODS, **kw))
+
+
+def test_parse_jobiqo_id_accepts_number_or_link():
+    assert parse_jobiqo_id(" 4193 ") == 4193
+    assert parse_jobiqo_id("https://backend.example.com/group/4193/edit") == 4193
+    assert parse_jobiqo_id("not an id") is None
+
+
+def test_new_client_blocks_existing_id_and_name():
+    assert "block" in levels(check_new_client(9001, "Somewhere Else", clients(), mapping()))
+    assert "block" in levels(check_new_client(1, "Harbour Investigations & Review Commissioner",
+                                              clients(), mapping()))
+
+
+def test_new_client_needs_id_and_name():
+    assert levels(check_new_client(None, "X", clients(), mapping())) == ["block"]
+    assert levels(check_new_client(1, " ", clients(), mapping())) == ["block"]
+
+
+def test_new_client_asks_to_confirm_a_very_close_name():
+    assert "confirm" in levels(check_new_client(1, "Calder Housing Associations", clients(), mapping()))
+
+
+def test_new_client_with_a_fresh_name_is_clean():
+    assert check_new_client(1, "Brand New Trust", clients(), mapping()) == []
+
+
+def test_similar_names_include_pending_rows():
+    found = similar_names("Cairn Housing Association", clients(), mapping())
+    assert "Pending mapping" in set(found["where"])
+    assert found.iloc[0]["score"] == 100
+
+
+def test_id_rules():
+    assert check("81205", "X", "Ats client") == ["block"]                # Client_ID taken
+    assert check("80999", "X", "Ats client") == []                       # retired ID is free again
+    assert check("5629f8", "X", "Ats client") == ["block"]               # codes compared tidied
+    assert check(None, "X", "Feed into ats") == ["block"]                # ID methods need a Client_ID
+    assert check("1", "X", "Carrier pigeon") == ["block"]                # not on the list
+    assert check("1", "X", None) == ["block"]
+
+
+def test_name_rules():
+    assert check("Highmoor Council", "Highmoor Council", "All tribepad feed") == ["block"]   # name used
+    assert check("Highmoor Council", "Highmoor Council", "MyJobsScotland", exclude_mapping_id="m2") == []
+    assert check("Cairn Housing Association", "Cairn Housing Association", "Tribepad api") == ["block"]
+    assert check("HC", "Highmoor Council", "MyJobsScotland") == ["block"]   # Client_ID must be the name
+    assert check("Lowmoor Council", "Lowmoor Council", "MyJobsScotland") == []
+
+
+def test_scrapes_need_no_key_and_names_may_repeat_by_id():
+    assert check(None, "Highmoor Council", "Individual scrape") == []
+    assert check("", "Anything", "N8N") == []
+    assert check("87777", "Highmoor Council", "Ats client") == []
