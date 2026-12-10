@@ -19,9 +19,13 @@ def name_key(name: str | None) -> str:
     return " ".join(text.split())
 
 
-def similar(key: str, keys: Sequence[str], cutoff: int, limit: int = 8) -> list[tuple[int, int]]:
-    """(position in keys, score 0-100) for keys that look like `key`, best first."""
+def similar(key: str, keys: Sequence[str], cutoff: int, limit: int = 8,
+            scorer=fuzz.token_sort_ratio) -> list[tuple[int, int]]:
+    """(position in keys, score 0-100) for keys that look like `key`, best first.
+
+    token_sort_ratio (the default) compares whole names; token_set_ratio also scores a name highly when it
+    contains every word of `key`, so a search for part of a name ('Wirral') finds the full one."""
     if not key:
         return []
-    hits = process.extract(key, keys, scorer=fuzz.token_sort_ratio, score_cutoff=cutoff, limit=limit)
+    hits = process.extract(key, keys, scorer=scorer, score_cutoff=cutoff, limit=limit)
     return [(index, round(score)) for _, score, index in hits]

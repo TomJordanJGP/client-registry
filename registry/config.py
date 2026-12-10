@@ -44,7 +44,8 @@ STARTING_OUTPUT_FEEDS = (
     "JGP External ATS | Tribepad",
 )
 
-SIMILAR_SHOW = 80     # similar names at or above this score are shown
+SIMILAR_SHOW = 80     # similar names at or above this score are shown (part of a name counts: 'Wirral')
+SIMILAR_LIMIT = 10    # at most this many are shown
 SIMILAR_CONFIRM = 92  # at or above this the user must confirm it is a different organisation
 
 # Possible duplicates on the Problems page. Measured on the first load (10 Dec 2026): below 95 nearly

@@ -59,6 +59,25 @@ def test_new_client_with_a_fresh_name_is_clean():
     assert check_new_client(1, "Brand New Trust", clients(), mapping()) == []
 
 
+def test_part_of_a_name_finds_the_whole_name_but_needs_no_confirm():
+    found = similar_names("Northvale", clients(), mapping())
+    assert found.iloc[0]["name"] == "Northvale Council" and found.iloc[0]["score"] == 100
+    assert check_new_client(1, "Northvale", clients(), mapping()) == []      # shown, but not 'very close'
+
+
+def test_whole_names_rank_above_names_that_only_contain_the_words():
+    cl = clients()
+    cl = pd.concat([cl, pd.DataFrame({"jobiqo_org_id": [9004], "jobiqo_org_name": ["Northvale Council Schools"],
+                                      "name_key": ["northvale council schools"], "status": ["active"]})])
+    found = similar_names("Northvale Council", cl, mapping())
+    assert found["name"].tolist()[:2] == ["Northvale Council", "Northvale Council Schools"]
+
+
+def test_clients_only_leaves_mapping_names_out():
+    found = similar_names("Highmoor Council", clients(), mapping(), clients_only=True)
+    assert set(found["where"]) <= {"Client list"}
+
+
 def test_similar_names_include_pending_rows():
     found = similar_names("Cairn Housing Association", clients(), mapping())
     assert "Pending mapping" in set(found["where"])

@@ -5,9 +5,12 @@ import re
 from dataclasses import dataclass
 
 import pandas as pd
+from rapidfuzz import fuzz
 
 from . import config
 from .names import name_key, similar
+
+SIMILAR_POOL = 200   # candidates gathered before ranking, so ties at the top are broken by closeness
 
 
 @dataclass(frozen=True)
@@ -25,8 +28,11 @@ def parse_jobiqo_id(text: str | None) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def similar_names(name: str, clients: pd.DataFrame, mapping: pd.DataFrame) -> pd.DataFrame:
-    """Existing client names and non-retired mapping names that look like `name`, best first."""
+def similar_names(name: str, clients: pd.DataFrame, mapping: pd.DataFrame,
+                  clients_only: bool = False) -> pd.DataFrame:
+    """Existing client names (and, unless clients_only, non-retired mapping names) that look like `name`,
+    best first. `score` also rewards names that contain every word typed, so part of a name finds the
+    whole one; `closeness` compares whole names and decides when a new client must be confirmed."""
     live = mapping[mapping["status"] != "retired"]
     pool = pd.concat([
         pd.DataFrame({"name": clients["jobiqo_org_name"], "name_key": clients["name_key"],
@@ -36,9 +42,15 @@ def similar_names(name: str, clients: pd.DataFrame, mapping: pd.DataFrame) -> pd
                       "where": live["status"].map({"pending": "Pending mapping", "active": "Mapping"}),
                       "jobiqo_org_id": live["jobiqo_org_id"], "mapping_id": live["mapping_id"]}),
     ], ignore_index=True)
-    hits = similar(name_key(name), pool["name_key"].tolist(), cutoff=config.SIMILAR_SHOW, limit=10)
+    if clients_only:
+        pool = pool[pool["where"] == "Client list"].reset_index(drop=True)
+    key = name_key(name)
+    hits = similar(key, pool["name_key"].tolist(), cutoff=config.SIMILAR_SHOW, limit=SIMILAR_POOL,
+                   scorer=fuzz.token_set_ratio)
     found = pool.iloc[[i for i, _ in hits]].copy()
     found["score"] = [score for _, score in hits]
+    found["closeness"] = [round(fuzz.token_sort_ratio(key, k)) for k in found["name_key"]]
+    found = found.sort_values(["score", "closeness"], ascending=False, kind="stable").head(config.SIMILAR_LIMIT)
     return found.drop(columns="name_key").reset_index(drop=True)
 
 
@@ -58,9 +70,8 @@ def check_new_client(jobiqo_org_id: int | None, name: str, clients: pd.DataFrame
     if len(same_name):
         out.append(Finding("block", f"'{same_name.iloc[0]['jobiqo_org_name']}' (ID "
                                     f"{same_name.iloc[0]['jobiqo_org_id']}) already has this name."))
-    close = similar_names(name, clients, mapping)
-    close = close[(close["where"] == "Client list") & (close["score"] >= config.SIMILAR_CONFIRM)
-                  & (close["name"].map(name_key) != key)]
+    close = similar_names(name, clients, mapping, clients_only=True)
+    close = close[(close["closeness"] >= config.SIMILAR_CONFIRM) & (close["name"].map(name_key) != key)]
     if len(close):
         out.append(Finding("confirm", "Very close to: " + "; ".join(
             f"{r.name} (ID {r.jobiqo_org_id})" for r in close.itertuples())))

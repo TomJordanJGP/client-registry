@@ -50,9 +50,7 @@ def show_findings(findings: list[Finding], confirm_key: str) -> bool:
 
 def similar_table(name: str, clients: pd.DataFrame, mapping: pd.DataFrame, clients_only: bool = False) -> pd.DataFrame:
     """Show names that look like `name` (pending employers included); returns them."""
-    found = similar_names(name, clients, mapping)
-    if clients_only:
-        found = found[found["where"] == "Client list"]
+    found = similar_names(name, clients, mapping, clients_only=clients_only)
     if found.empty:
         st.caption(f"No similar names (score {config.SIMILAR_SHOW}+).")
         return found
