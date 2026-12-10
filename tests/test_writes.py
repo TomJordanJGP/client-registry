@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import pandas as pd
 import pytest
 
@@ -113,3 +115,19 @@ def test_lists_grow_without_duplicates(bqds):
         writes.add_output_feed(cl, ds, "t", "jgp test feed")
     writes.add_client(cl, ds, "t", 9301, "Listed Council", "lgjobs", "JGP Test Feed",
                       mapping=NewMapping("93001", "Listed Council", "Test api"))
+
+
+def test_simultaneous_saves_of_the_same_client_leave_one_row(bqds):
+    cl, ds = bqds
+
+    def save(n):
+        try:
+            writes.add_client(bq.client(), ds, f"user{n}", 9401, "Race Council", "jobsgopublic", None)
+            return "saved"
+        except RuleError as error:
+            return str(error)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(save, range(3)))
+    assert results.count("saved") == 1, results
+    assert len(rows(cl, ds, "client_list", "jobiqo_org_id = 9401")) == 1
