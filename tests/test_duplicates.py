@@ -39,10 +39,16 @@ def test_different_organisations_with_similar_names_are_not_flagged():
     assert found.empty
 
 
-def test_exact_name_repeats_are_left_to_rule_2_and_merged_clients_ignored():
-    found = duplicates.find(clients((1, "Same Name"), (2, "Same  Name."), (3, "Riverside Heritage Commission"),
-                                    (4, "Riverside Heritage Commmission", "merged")), NO_DETAILS, NONE_MARKED)
+def test_exact_name_repeats_are_left_to_rule_2():
+    found = duplicates.find(clients((1, "Same Name"), (2, "Same  Name.")), NO_DETAILS, NONE_MARKED)
     assert found.empty
+
+
+def test_merged_clients_are_included_with_their_status():
+    found = duplicates.find(clients((3, "Riverside Heritage Commission"),
+                                    (4, "Riverside Heritage Commmission", "merged")), NO_DETAILS, NONE_MARKED)
+    assert found[["jobiqo_org_id_a", "status_a", "jobiqo_org_id_b", "status_b"]].values.tolist() == \
+        [[3, "active", 4, "merged"]]
 
 
 def test_same_website_and_postcode_is_flagged_but_gov_uk_and_one_match_alone_are_not():

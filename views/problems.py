@@ -59,7 +59,7 @@ def _possible_duplicates(pairs: pd.DataFrame) -> None:
     if pairs.empty:
         st.success("No clients look like duplicates.")
         return
-    st.caption("Pairs of clients (not merged or dissolved) that may be one organisation entered twice: "
+    st.caption("Pairs of clients that may be one organisation entered twice: "
                "near-identical names, or the same HQ website and postcode. If they are one organisation, move "
                "the mapping rows to the client to keep and set the other to Merged on the Edit page. If they "
                "are different, an editor marks them Not a duplicate and they leave this list for good.")
@@ -70,8 +70,8 @@ def _possible_duplicates(pairs: pd.DataFrame) -> None:
         col.markdown(f"**{label}**")
     for pair in pairs.itertuples(index=False):
         cols = st.columns(widths, vertical_alignment="center")
-        cols[0].markdown(_client(pair.jobiqo_org_id_a, pair.name_a))
-        cols[1].markdown(_client(pair.jobiqo_org_id_b, pair.name_b))
+        cols[0].markdown(_client(pair.jobiqo_org_id_a, pair.name_a, pair.status_a))
+        cols[1].markdown(_client(pair.jobiqo_org_id_b, pair.name_b, pair.status_b))
         cols[2].markdown(_md(pair.reason))
         a, b = int(pair.jobiqo_org_id_a), int(pair.jobiqo_org_id_b)
         if editor and cols[3].button("Not a duplicate", key=f"not_duplicate_{a}_{b}"):
@@ -104,9 +104,10 @@ def _marked_pairs() -> None:
                           "still look alike.")
 
 
-def _client(jobiqo_org_id: int, name: str) -> str:
-    """'1234 · Example Council', the ID opening the organisation in Jobiqo."""
-    return f"[{int(jobiqo_org_id)}]({data.jobiqo_url(jobiqo_org_id)}) · {_md(name)}"
+def _client(jobiqo_org_id: int, name: str, status: str | None = None) -> str:
+    """'1234 · Example Council · *Dormant*', the ID opening the organisation in Jobiqo."""
+    shown = f"[{int(jobiqo_org_id)}]({data.jobiqo_url(jobiqo_org_id)}) · {_md(name)}"
+    return f"{shown} · *{_md(data.status_label(status))}*" if status else shown
 
 
 def _md(text: str) -> str:

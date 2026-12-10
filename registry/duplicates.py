@@ -1,5 +1,5 @@
-"""Possible duplicate clients: pairs of clients (not merged or dissolved) that look like one organisation
-entered twice.
+"""Possible duplicate clients: pairs of clients that look like one organisation entered twice. Merged and
+dissolved clients are included (with their status), since a copy may have been the one marked gone.
 
 A pair is flagged when the names are near-identical (a typo, or only 'The' / 'Ltd' between them), or when
 both clients have the same HQ website and HQ postcode. Exact name repeats are rule 2 on the Problems page,
@@ -16,7 +16,7 @@ from rapidfuzz import fuzz, process
 
 from . import config
 
-COLUMNS = ["jobiqo_org_id_a", "name_a", "jobiqo_org_id_b", "name_b", "reason"]
+COLUMNS = ["jobiqo_org_id_a", "name_a", "status_a", "jobiqo_org_id_b", "name_b", "status_b", "reason"]
 _FILLER = re.compile(r"\b(" + "|".join(config.DUPLICATE_FILLER_WORDS) + r")\b")
 
 
@@ -42,15 +42,16 @@ def find(clients: pd.DataFrame, details: pd.DataFrame, marked: pd.DataFrame) -> 
     """Possible duplicate pairs (smaller Jobiqo ID first) with the reason they were flagged.
 
     clients: client_list rows; details: client_details rows; marked: not_duplicates rows."""
-    active = clients[~clients["status"].isin(config.GONE_STATUSES)].reset_index(drop=True)
-    names = dict(zip(active["jobiqo_org_id"].astype(int), active["jobiqo_org_name"]))
+    listed = clients.reset_index(drop=True)
+    names = dict(zip(listed["jobiqo_org_id"].astype(int), listed["jobiqo_org_name"]))
+    statuses = dict(zip(listed["jobiqo_org_id"].astype(int), listed["status"]))
     reasons: dict[tuple[int, int], list[str]] = {}
 
     def flag(x: int, y: int, reason: str) -> None:
         reasons.setdefault((min(x, y), max(x, y)), []).append(reason)
 
-    ids = active["jobiqo_org_id"].astype(int).tolist()
-    keys = active["name_key"].tolist()
+    ids = listed["jobiqo_org_id"].astype(int).tolist()
+    keys = listed["name_key"].tolist()
     cores = [core_name(k) for k in keys]
     if len(cores) > 1:
         scores = process.cdist(cores, cores, scorer=fuzz.token_sort_ratio,
@@ -61,7 +62,7 @@ def find(clients: pd.DataFrame, details: pd.DataFrame, marked: pd.DataFrame) -> 
             flag(ids[i], ids[j], "Same name apart from The, Ltd, Limited or plc" if cores[i] == cores[j]
                  else f"Names {int(scores[i, j])}% alike")
 
-    place = details.merge(active[["jobiqo_org_id"]], on="jobiqo_org_id")
+    place = details.merge(listed[["jobiqo_org_id"]], on="jobiqo_org_id")
     place = place.assign(host=place["hq_website"].map(website_host),
                          postcode=place["hq_postcode"].map(postcode_key))
     place = place[(place["host"] != "") & (place["postcode"] != "")
@@ -72,5 +73,6 @@ def find(clients: pd.DataFrame, details: pd.DataFrame, marked: pd.DataFrame) -> 
             flag(x, y, f"Same HQ website and postcode ({host}, {shown})")
 
     done = set(zip(marked["jobiqo_org_id_a"].astype(int), marked["jobiqo_org_id_b"].astype(int)))
-    rows = [(a, names[a], b, names[b], "; ".join(why)) for (a, b), why in reasons.items() if (a, b) not in done]
+    rows = [(a, names[a], statuses[a], b, names[b], statuses[b], "; ".join(why))
+            for (a, b), why in reasons.items() if (a, b) not in done]
     return pd.DataFrame(rows, columns=COLUMNS).sort_values(["name_a", "name_b"], ignore_index=True)

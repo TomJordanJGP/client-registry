@@ -85,14 +85,26 @@ def jobiqo_link(jobiqo_org_id: int | None) -> None:
                        help="Opens Jobiqo in your own browser, so you can check the ID and name.")
 
 
+def gone_client(clients: pd.DataFrame, jobiqo_org_id: int | None, current: int | None = None) -> Finding | None:
+    """A block when a mapping row would newly point to a merged or dissolved client (writes.py refuses it too).
+    The row's own `current` client is fine: an existing row can still be edited where it is."""
+    if jobiqo_org_id is None or jobiqo_org_id == current:
+        return None
+    row = clients[clients["jobiqo_org_id"] == jobiqo_org_id]
+    if row.empty or row.iloc[0]["status"] not in config.GONE_STATUSES:
+        return None
+    return Finding("block", f"{row.iloc[0]['jobiqo_org_name']} is {data.status_label(row.iloc[0]['status'])}: "
+                            "map the source to the client that now has its jobs.")
+
+
 def client_picker(label: str, clients: pd.DataFrame, key: str, current: int | None = None,
                   first: list[int] | None = None, **kwargs) -> int | None:
-    """A searchable choice of clients as 'name (ID)', leaving out merged and dissolved ones (no new mapping rows
-    may point to them). `first` puts those IDs at the top."""
-    active = clients[~clients["status"].isin(config.GONE_STATUSES)].sort_values(
-        "jobiqo_org_name", key=lambda s: s.str.lower())
-    labels = dict(zip(active["jobiqo_org_id"].astype(int),
-                      [f"{n} ({i})" for n, i in zip(active["jobiqo_org_name"], active["jobiqo_org_id"])]))
+    """A searchable choice of every client as 'name (ID) · Status' (the status left off for Active ones).
+    `first` puts those IDs at the top. A merged or dissolved client can be chosen, but gone_client() blocks
+    saving a new row to it."""
+    ordered = clients.sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
+    labels = {int(i): f"{n} ({i})" + ("" if s == "active" else f" · {data.status_label(s)}")
+              for i, n, s in zip(ordered["jobiqo_org_id"], ordered["jobiqo_org_name"], ordered["status"])}
     ids = list(labels)
     if first:
         top = [i for i in first if i in labels]

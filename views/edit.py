@@ -138,6 +138,8 @@ def edit_mapping() -> None:
     findings = check_mapping(client_id, name, method, mapping, data.methods(), exclude_mapping_id=mapping_id)
     if not pending and jobiqo_org_id is None:
         findings.append(Finding("block", "An active row must point to a client."))
+    if gone := form_parts.gone_client(clients, jobiqo_org_id, current=now["client"]):
+        findings.append(gone)
     if changed:
         st.caption("Changes: " + "; ".join(changed))
     ok = form_parts.show_findings(findings, k + "confirm")

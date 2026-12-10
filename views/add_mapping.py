@@ -44,6 +44,8 @@ def page() -> None:
     findings = check_mapping(client_id, name, method, mapping, data.methods())
     if not not_yet and jobiqo_org_id is None:
         findings.append(Finding("block", "Choose the client, or tick 'Not set up on Jobiqo yet'."))
+    if not not_yet and (gone := form_parts.gone_client(clients, jobiqo_org_id)):
+        findings.append(gone)
     if st.button("Save", type="primary", disabled=not form_parts.show_findings(findings, k + "confirm")):
         where = "as a pending employer" if not_yet else f"to {jobiqo_org_id}"
         data.save(lambda: writes.add_mapping(data.client(), data.dataset(), data.user(), client_id, name,

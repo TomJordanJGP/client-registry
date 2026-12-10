@@ -34,7 +34,10 @@ def page() -> None:
     similar = form_parts.similar_table(row["client_org_name"], clients, mapping, clients_only=True)
     jobiqo_org_id = form_parts.client_picker("Attach to client", clients, f"{k}{mapping_id}_client",
                                              first=[int(i) for i in similar["jobiqo_org_id"]])
-    if st.button("Attach", type="primary", disabled=jobiqo_org_id is None):
+    gone = form_parts.gone_client(clients, jobiqo_org_id)
+    if gone:
+        st.error(gone.message)
+    if st.button("Attach", type="primary", disabled=jobiqo_org_id is None or gone is not None):
         data.save(lambda: writes.activate_mapping(data.client(), data.dataset(), data.user(), mapping_id,
                                                   jobiqo_org_id),
                   f"{row['client_org_name']} is now active on {jobiqo_org_id}", form=FORM)
