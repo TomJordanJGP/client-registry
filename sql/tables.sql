@@ -1,0 +1,78 @@
+CREATE TABLE IF NOT EXISTS `{ds}.client_list` (
+  jobiqo_org_id   INT64     NOT NULL,
+  jobiqo_org_name STRING    NOT NULL,
+  name_key        STRING    NOT NULL,
+  job_boards      STRING,
+  output_feed     STRING,
+  status          STRING    NOT NULL,
+  created_at      TIMESTAMP NOT NULL,
+  created_by      STRING    NOT NULL,
+  updated_at      TIMESTAMP NOT NULL,
+  updated_by      STRING    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS `{ds}.client_mapping` (
+  mapping_id      STRING    NOT NULL,
+  client_id       STRING,
+  client_key      STRING,
+  client_org_name STRING    NOT NULL,
+  name_key        STRING    NOT NULL,
+  capture_method  STRING,
+  jobiqo_org_id   INT64,
+  status          STRING    NOT NULL,
+  created_at      TIMESTAMP NOT NULL,
+  created_by      STRING    NOT NULL,
+  updated_at      TIMESTAMP NOT NULL,
+  updated_by      STRING    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS `{ds}.client_details` (
+  jobiqo_org_id   INT64     NOT NULL,
+  government_code STRING,
+  client_type     STRING,
+  nation          STRING,
+  council_tier    STRING,
+  ats_platform    STRING,
+  careers_url     STRING,
+  paid_feed       BOOL,
+  hq_street       STRING,
+  hq_city         STRING,
+  hq_county       STRING,
+  hq_postcode     STRING,
+  hq_region       STRING,
+  hq_country      STRING,
+  hq_website      STRING,
+  updated_at      TIMESTAMP NOT NULL,
+  updated_by      STRING    NOT NULL
+);
+
+-- The two lists the editor can add to on the Lists page.
+CREATE TABLE IF NOT EXISTS `{ds}.capture_methods` (
+  capture_method STRING    NOT NULL,
+  key_type       STRING    NOT NULL,   -- id, name or optional (see registry/config.py)
+  added_at       TIMESTAMP NOT NULL,
+  added_by       STRING    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS `{ds}.output_feeds` (
+  output_feed STRING    NOT NULL,
+  added_at    TIMESTAMP NOT NULL,
+  added_by    STRING    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS `{ds}.change_log` (
+  changed_at TIMESTAMP NOT NULL,
+  changed_by STRING    NOT NULL,
+  table_name STRING    NOT NULL,
+  row_key    STRING    NOT NULL,
+  action     STRING    NOT NULL,
+  before     JSON,
+  after      JSON
+);
+
+-- One row. Every save updates it first, so BigQuery runs saves one at a time.
+CREATE TABLE IF NOT EXISTS `{ds}.write_lock` (
+  lock_id   INT64 NOT NULL,
+  locked_at TIMESTAMP,
+  locked_by STRING
+);
