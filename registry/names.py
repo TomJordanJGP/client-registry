@@ -19,7 +19,7 @@ def name_key(name: str | None) -> str:
     return " ".join(text.split())
 
 
-def similar(key: str, keys: Sequence[str], cutoff: int, limit: int = 8,
+def similar(key: str, keys: Sequence[str], cutoff: int, limit: int | None = 8,
             scorer=fuzz.token_sort_ratio) -> list[tuple[int, int]]:
     """(position in keys, score 0-100) for keys that look like `key`, best first.
 

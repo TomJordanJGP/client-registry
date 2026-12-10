@@ -45,7 +45,8 @@ STARTING_OUTPUT_FEEDS = (
 )
 
 SIMILAR_SHOW = 80     # similar names at or above this score are shown (part of a name counts: 'Wirral')
-SIMILAR_LIMIT = 10    # at most this many are shown
+SIMILAR_LIMIT = 10    # at least this many are shown, more when more names contain every word typed
+SIMILAR_MAX_SHOWN = 100  # a very short search ('Primary School') is cut here, with a note to type more
 SIMILAR_CONFIRM = 92  # at or above this the user must confirm it is a different organisation
 
 # Possible duplicates on the Problems page. Measured on the first load (10 Dec 2026): below 95 nearly

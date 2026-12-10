@@ -54,8 +54,13 @@ def similar_table(name: str, clients: pd.DataFrame, mapping: pd.DataFrame, clien
     if found.empty:
         st.caption(f"No similar names (score {config.SIMILAR_SHOW}+).")
         return found
-    st.caption("Similar names already in the registry")
-    st.dataframe(found[["name", "where", "jobiqo_org_id", "score"]], hide_index=True, width="stretch",
+    if len(found) > config.SIMILAR_MAX_SHOWN:
+        st.caption(f"Similar names already in the registry: the first {config.SIMILAR_MAX_SHOWN} of "
+                   f"{len(found):,}. Type more of the name to narrow them down.")
+    else:
+        st.caption(f"Similar names already in the registry ({len(found):,})")
+    st.dataframe(found.head(config.SIMILAR_MAX_SHOWN)[["name", "where", "jobiqo_org_id", "score"]],
+                 hide_index=True, width="stretch",
                  column_config={"name": "Name", "where": "Where",
                                 "jobiqo_org_id": st.column_config.NumberColumn("Jobiqo ID", format="%d"),
                                 "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100,

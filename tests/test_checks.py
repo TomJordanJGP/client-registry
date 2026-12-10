@@ -73,6 +73,16 @@ def test_whole_names_rank_above_names_that_only_contain_the_words():
     assert found["name"].tolist()[:2] == ["Northvale Council", "Northvale Council Schools"]
 
 
+def test_every_name_with_all_the_words_is_shown_even_past_ten():
+    names = [f"St Anne's Primary School, Town {i}" for i in range(12)] + ["St Agnes Primary School"]
+    cl = pd.DataFrame({"jobiqo_org_id": range(1, 14), "jobiqo_org_name": names,
+                       "name_key": [name_key(n) for n in names], "status": ["active"] * 13})
+    found = similar_names("St Anne's Primary School", cl, mapping(), clients_only=True)
+    assert (found["score"] == 100).sum() == 12 and len(found) == 12      # all twelve; no filler needed
+    few = similar_names("Highmoor Council", clients(), mapping())
+    assert len(few) <= 10
+
+
 def test_clients_only_leaves_mapping_names_out():
     found = similar_names("Highmoor Council", clients(), mapping(), clients_only=True)
     assert set(found["where"]) <= {"Client list"}

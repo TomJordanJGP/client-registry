@@ -10,8 +10,6 @@ from rapidfuzz import fuzz
 from . import config
 from .names import name_key, similar
 
-SIMILAR_POOL = 200   # candidates gathered before ranking, so ties at the top are broken by closeness
-
 
 @dataclass(frozen=True)
 class Finding:
@@ -31,8 +29,9 @@ def parse_jobiqo_id(text: str | None) -> int | None:
 def similar_names(name: str, clients: pd.DataFrame, mapping: pd.DataFrame,
                   clients_only: bool = False) -> pd.DataFrame:
     """Existing client names (and, unless clients_only, non-retired mapping names) that look like `name`,
-    best first. `score` also rewards names that contain every word typed, so part of a name finds the
-    whole one; `closeness` compares whole names and decides when a new client must be confirmed."""
+    best first: every name that contains all the words typed (score 100), so all the schools of one name
+    show up, then the next best until there are config.SIMILAR_LIMIT. `closeness` compares whole names,
+    ranks ties and decides when a new client must be confirmed."""
     live = mapping[mapping["status"] != "retired"]
     pool = pd.concat([
         pd.DataFrame({"name": clients["jobiqo_org_name"], "name_key": clients["name_key"],
@@ -45,12 +44,13 @@ def similar_names(name: str, clients: pd.DataFrame, mapping: pd.DataFrame,
     if clients_only:
         pool = pool[pool["where"] == "Client list"].reset_index(drop=True)
     key = name_key(name)
-    hits = similar(key, pool["name_key"].tolist(), cutoff=config.SIMILAR_SHOW, limit=SIMILAR_POOL,
+    hits = similar(key, pool["name_key"].tolist(), cutoff=config.SIMILAR_SHOW, limit=None,
                    scorer=fuzz.token_set_ratio)
     found = pool.iloc[[i for i, _ in hits]].copy()
     found["score"] = [score for _, score in hits]
     found["closeness"] = [round(fuzz.token_sort_ratio(key, k)) for k in found["name_key"]]
-    found = found.sort_values(["score", "closeness"], ascending=False, kind="stable").head(config.SIMILAR_LIMIT)
+    found = found.sort_values(["score", "closeness"], ascending=False, kind="stable")
+    found = found.head(max(config.SIMILAR_LIMIT, int((found["score"] == 100).sum())))
     return found.drop(columns="name_key").reset_index(drop=True)
 
 
