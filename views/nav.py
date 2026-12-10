@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from views import add_mapping, browse, edit, lists, my_table, new_client, pending
+from views import add_mapping, browse, edit, lists, my_table, new_client, pending, problems
 
 CLIENT_LIST = st.Page(browse.client_list, title="Client list", default=True)
 CLIENT_MAPPING = st.Page(browse.client_mapping, title="Client mapping", url_path="mapping")
@@ -16,8 +16,11 @@ LISTS = st.Page(lists.page, title="Lists", url_path="lists")
 
 
 def pages(editor: bool):
-    """Everyone sees the registry; only editors get the pages that change it."""
-    registry = [CLIENT_LIST, CLIENT_MAPPING, MY_TABLE]
+    """Everyone sees the registry and its problems; only editors get the pages that change it."""
+    found = problems.count()
+    problems_page = st.Page(problems.page, title=f"Problems ({found:,})" if found else "Problems",
+                            url_path="problems")
+    registry = [CLIENT_LIST, CLIENT_MAPPING, MY_TABLE, problems_page]
     if not editor:
         return registry
     return {"Registry": registry, "Editor": [NEW_CLIENT, ADD_MAPPING, PENDING, EDIT, LISTS]}
