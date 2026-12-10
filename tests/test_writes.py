@@ -117,7 +117,7 @@ def test_lists_grow_without_duplicates(bqds):
                       mapping=NewMapping("93001", "Listed Council", "Test api"))
 
 
-def test_mark_not_duplicate_is_stored_once_in_id_order_and_logged(bqds):
+def test_mark_not_duplicate_is_stored_once_in_id_order_logged_and_undone(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9502, "Pair Council East", "lgjobs", None)
     writes.add_client(cl, ds, "t", 9501, "Pair Council West", "lgjobs", None)
@@ -132,6 +132,13 @@ def test_mark_not_duplicate_is_stored_once_in_id_order_and_logged(bqds):
         writes.mark_not_duplicate(cl, ds, "t", 9501, 9599)
     with pytest.raises(ValueError):
         writes.mark_not_duplicate(cl, ds, "t", 9501, 9501)
+    writes.unmark_not_duplicate(cl, ds, "tom@test", 9502, 9501)
+    assert rows(cl, ds, "not_duplicates", "jobiqo_org_id_a = 9501").empty
+    log = rows(cl, ds, "change_log", "table_name = 'not_duplicates' AND action = 'remove'")
+    assert log[["row_key", "changed_by"]].values.tolist() == [["9501-9502", "tom@test"]]
+    with pytest.raises(RuleError, match="no longer marked"):
+        writes.unmark_not_duplicate(cl, ds, "t", 9501, 9502)
+    writes.mark_not_duplicate(cl, ds, "t", 9501, 9502)          # and it can be marked again
 
 
 def test_simultaneous_saves_of_the_same_client_leave_one_row(bqds):

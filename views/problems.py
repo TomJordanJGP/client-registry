@@ -1,5 +1,5 @@
 """Problems page (everyone): rows that break a registry rule, grouped by rule, then clients that may be
-duplicates. Editors can mark a pair as different organisations."""
+duplicates. Editors can mark a pair as different organisations, and undo that mark."""
 from __future__ import annotations
 
 import re
@@ -23,10 +23,12 @@ def page() -> None:
     rules, pairs = data.table("problems"), data.possible_duplicates()
     if rules.empty and pairs.empty:
         st.success("No problems: every row follows the registry's rules and no clients look like duplicates.")
-        return
-    _rule_problems(rules)
-    st.divider()
-    _possible_duplicates(pairs)
+    else:
+        _rule_problems(rules)
+        st.divider()
+        _possible_duplicates(pairs)
+    if data.is_editor():
+        _marked_pairs()
 
 
 def _rule_problems(df: pd.DataFrame) -> None:
@@ -75,6 +77,31 @@ def _possible_duplicates(pairs: pd.DataFrame) -> None:
         if editor and cols[3].button("Not a duplicate", key=f"not_duplicate_{a}_{b}"):
             data.save(lambda: writes.mark_not_duplicate(data.client(), data.dataset(), data.user(), a, b),
                       f"Marked {a} and {b} as different organisations.")
+
+
+def _marked_pairs() -> None:
+    """Pairs editors marked as different organisations, newest first, each with an Undo."""
+    marked = data.table("not_duplicates")
+    if marked.empty:
+        return
+    clients = data.table("client_list")
+    names = dict(zip(clients["jobiqo_org_id"].astype(int), clients["jobiqo_org_name"]))
+    with st.expander(f"Marked as not duplicates ({len(marked):,})"):
+        st.caption("Pairs an editor checked and marked as different organisations. Undo puts a pair back "
+                   "on the list above, if it still looks like a duplicate.")
+        widths = [3, 3, 2.6, 1.6]
+        for col, label in zip(st.columns(widths), ("Client", "Other client", "Marked by")):
+            col.markdown(f"**{label}**")
+        for row in marked.sort_values("marked_at", ascending=False).itertuples(index=False):
+            a, b = int(row.jobiqo_org_id_a), int(row.jobiqo_org_id_b)
+            cols = st.columns(widths, vertical_alignment="center")
+            cols[0].markdown(_client(a, names.get(a, "(not in the client list)")))
+            cols[1].markdown(_client(b, names.get(b, "(not in the client list)")))
+            cols[2].markdown(f"{_md(row.marked_by)}, {row.marked_at:%-d %b %Y}")
+            if cols[3].button("Undo", key=f"undo_not_duplicate_{a}_{b}"):
+                data.save(lambda: writes.unmark_not_duplicate(data.client(), data.dataset(), data.user(), a, b),
+                          f"Undid the mark on {a} and {b}: they show as possible duplicates again if they "
+                          "still look alike.")
 
 
 def _client(jobiqo_org_id: int, name: str) -> str:

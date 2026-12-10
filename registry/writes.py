@@ -284,3 +284,16 @@ VALUES (@a, @b, CURRENT_TIMESTAMP(), @user);
   'add', NULL, TO_JSON(STRUCT(@a AS jobiqo_org_id_a, @b AS jobiqo_org_id_b)));
 """
     _save(cl, dataset, body, _common(user) + [I("a", a), I("b", b)])
+
+
+def unmark_not_duplicate(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id_a: int,
+                         jobiqo_org_id_b: int) -> None:
+    """Undo mark_not_duplicate: the pair shows as a possible duplicate again (if it still looks like one)."""
+    a, b = sorted((int(jobiqo_org_id_a), int(jobiqo_org_id_b)))
+    body = _exists("not_duplicates", "jobiqo_org_id_a = @a AND jobiqo_org_id_b = @b",
+                   "These clients are no longer marked as not duplicates.") + LOG + """SELECT CURRENT_TIMESTAMP(),
+  @user, 'not_duplicates', CONCAT(CAST(@a AS STRING), '-', CAST(@b AS STRING)), 'remove', TO_JSON(t), NULL
+FROM `{ds}.not_duplicates` AS t WHERE jobiqo_org_id_a = @a AND jobiqo_org_id_b = @b;
+DELETE FROM `{ds}.not_duplicates` WHERE jobiqo_org_id_a = @a AND jobiqo_org_id_b = @b;
+"""
+    _save(cl, dataset, body, _common(user) + [I("a", a), I("b", b)])
