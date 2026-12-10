@@ -51,6 +51,10 @@ def show_findings(findings: list[Finding], confirm_key: str) -> bool:
 def similar_table(name: str, clients: pd.DataFrame, mapping: pd.DataFrame, clients_only: bool = False) -> pd.DataFrame:
     """Show names that look like `name` (pending employers included); returns them."""
     found = similar_names(name, clients, mapping, clients_only=clients_only)
+    # Names with every word typed first, clients first within them, so the organisation itself is at the
+    # top and a weaker client match (Wigan Council for 'Wirral Council') doesn't jump the closer ones.
+    order = pd.DataFrame({"weaker": found["score"] < 100, "not_client": found["where"] != "Client list"})
+    found = found.loc[order.sort_values(["weaker", "not_client"], kind="stable").index].reset_index(drop=True)
     if found.empty:
         st.caption(f"No similar names (score {config.SIMILAR_SHOW}+).")
         return found
@@ -59,13 +63,20 @@ def similar_table(name: str, clients: pd.DataFrame, mapping: pd.DataFrame, clien
                    f"{len(found):,}. Type more of the name to narrow them down.")
     else:
         st.caption(f"Similar names already in the registry ({len(found):,})")
-    st.dataframe(found.head(config.SIMILAR_MAX_SHOWN)[["name", "where", "jobiqo_org_id", "score"]],
-                 hide_index=True, width="stretch",
+    shown = found.head(config.SIMILAR_MAX_SHOWN)[["name", "where", "jobiqo_org_id", "score"]]
+    st.dataframe(shown.style.apply(_highlight_clients, axis=1), hide_index=True, width="stretch",
                  column_config={"name": "Name", "where": "Where",
                                 "jobiqo_org_id": st.column_config.NumberColumn("Jobiqo ID", format="%d"),
                                 "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100,
                                                                          format="%d")})
     return found
+
+
+CLIENT_ROW_COLOUR = "background-color: rgba(28, 131, 225, 0.16)"   # a light blue that also reads on dark
+
+
+def _highlight_clients(row: pd.Series) -> list[str]:
+    return [CLIENT_ROW_COLOUR if row["where"] == "Client list" else ""] * len(row)
 
 
 def jobiqo_link(jobiqo_org_id: int | None) -> None:
