@@ -1,0 +1,2 @@
+{"version": "0.0.1", "configurations": [{"name": "client-registry", "runtimeExecutable": "venv/bin/streamlit",
+  "runtimeArgs": ["run", "app.py", "--server.port", "8506", "--server.headless", "true"], "port": 8506}]}
