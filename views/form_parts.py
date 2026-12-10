@@ -15,8 +15,9 @@ KEY_TYPE_HELP = {
 }
 
 
-def client_id_field(method: str | None, source_name: str, key: str) -> str | None:
-    """The Client_ID input for a capture method: typed for id/optional methods, the source name for name ones."""
+def client_id_field(method: str | None, source_name: str, key: str, current: str | None = None) -> str | None:
+    """The Client_ID input for a capture method: typed for id/optional methods, the source name for name ones.
+    `current` pre-fills it when editing a row."""
     key_type = data.methods().get(method or "")
     if key_type is None:
         return None
@@ -25,7 +26,7 @@ def client_id_field(method: str | None, source_name: str, key: str) -> str | Non
         st.caption(KEY_TYPE_HELP[key_type])
         return source_name
     label = "Client_ID" if key_type == "id" else "Client_ID (optional)"
-    client_id = st.text_input(label, key=key).strip() or None
+    client_id = st.text_input(label, value=current or "", key=key).strip() or None
     st.caption(KEY_TYPE_HELP[key_type])
     return client_id
 
@@ -68,3 +69,38 @@ def jobiqo_link(jobiqo_org_id: int | None) -> None:
     if jobiqo_org_id is not None:
         st.link_button(f"Open {jobiqo_org_id} in Jobiqo", data.jobiqo_url(jobiqo_org_id),
                        help="Opens Jobiqo in your own browser, so you can check the ID and name.")
+
+
+def client_picker(label: str, clients: pd.DataFrame, key: str, current: int | None = None,
+                  first: list[int] | None = None, **kwargs) -> int | None:
+    """A searchable choice of active clients as 'name (ID)'. `first` puts those IDs at the top."""
+    active = clients[clients["status"] == "active"].sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
+    labels = dict(zip(active["jobiqo_org_id"].astype(int),
+                      [f"{n} ({i})" for n, i in zip(active["jobiqo_org_name"], active["jobiqo_org_id"])]))
+    ids = list(labels)
+    if first:
+        top = [i for i in first if i in labels]
+        ids = top + [i for i in ids if i not in top]
+    index = ids.index(current) if current in labels else None
+    return st.selectbox(label, ids, index=index, format_func=labels.get, placeholder="Type to search",
+                        key=key, **kwargs)
+
+
+def show_history(table_name: str, row_key: str) -> None:
+    """The row's last five changes."""
+    log = data.history(table_name, str(row_key))
+    st.caption("Last changes to this row")
+    if log.empty:
+        st.caption("None yet.")
+    else:
+        st.dataframe(log, hide_index=True, use_container_width=True,
+                     column_config={"changed_at": st.column_config.DatetimeColumn("When", format="D MMM YYYY, HH:mm"),
+                                    "changed_by": "Who", "action": "Change", "before": "Before", "after": "After"})
+
+
+def changes(before: dict, after: dict) -> list[str]:
+    """'field: old -> new' for each value that differs (blank and None count as the same)."""
+    def show(v):
+        return "(blank)" if v is None or (not isinstance(v, str) and pd.isna(v)) or v == "" else str(v)
+    return [f"{field}: {show(before.get(field))} → {show(value)}" for field, value in after.items()
+            if show(before.get(field)) != show(value)]

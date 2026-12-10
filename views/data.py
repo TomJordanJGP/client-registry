@@ -52,6 +52,16 @@ def table(name: str) -> pd.DataFrame:
     return bq.read(client(), f"SELECT * FROM `{config.ds(dataset())}.{name}`")
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def history(table_name: str, row_key: str, limit: int = 5) -> pd.DataFrame:
+    """The latest change_log entries for one row. Cleared after every save."""
+    return bq.read(client(), f"""
+        SELECT changed_at, changed_by, action, TO_JSON_STRING(before) AS before, TO_JSON_STRING(after) AS after
+        FROM `{config.ds(dataset())}.change_log`
+        WHERE table_name = @t AND row_key = @k
+        ORDER BY changed_at DESC LIMIT {int(limit)}""", [bq.S("t", table_name), bq.S("k", row_key)])
+
+
 def methods() -> dict[str, str]:
     """Capture method -> key type, from the capture_methods table."""
     df = table("capture_methods")

@@ -12,7 +12,7 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - Build plan: `internal/plans/2026-12-10-client-registry-plan.md`
 - Checklist: `tasks/todo.md` (tick tasks off as they are done)
 - **Status (2026-12-10):** Tasks 1–9 built and committed; Task 10 dev dry run loaded into
-  `client_registry_dev`, waiting for Tom's review of `internal/first_load/report.txt` before Task 11.
+  `client_registry_dev` and approved by Tom; building the app (Tasks 11–16).
 
 ## Where it lives
 
