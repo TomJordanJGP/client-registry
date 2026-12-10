@@ -11,9 +11,10 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - Design: `internal/plans/2026-12-10-client-registry-design.md`
 - Build plan: `internal/plans/2026-12-10-client-registry-plan.md`
 - Checklist: `tasks/todo.md` (tick tasks off as they are done)
-- **Status (2026-12-10):** Tasks 1–9 built and committed; Task 10 dev dry run loaded into
-  `client_registry_dev` and approved by Tom; app (Tasks 11–16) approved by Tom; possible duplicates
-  added to Problems at his request (Task 16b). Next: Task 17.
+- **Status (2026-12-10): LIVE** at https://jgp-client-registry.streamlit.app (Streamlit Community Cloud,
+  public repo TomJordanJGP/client-registry). Live `client_registry` loaded from the workbook on 10 Dec:
+  2,683 clients, 3,264 mapping rows (282 pending), 83 rule problems; identical to the approved dev load.
+  Left for Tom: sign-in checks, spot-check clients, archive the workbook (Task 18 steps 4-5).
 
 ## Where it lives
 
