@@ -71,7 +71,29 @@ def jobiqo_url(jobiqo_org_id: int) -> str:
     return st.secrets["jobiqo"]["org_url"].format(id=int(jobiqo_org_id))
 
 
-def after_save(message: str) -> None:
+def form_key(form: str) -> str:
+    """Widget-key prefix for a form. after_save moves it on, so the next run shows an empty form."""
+    return f"{form}{st.session_state.get(form + 'version', 0)}_"
+
+
+def save(action, message: str, form: str | None = None) -> bool:
+    """Run a save from writes.py with a spinner. On success refresh the data, show `message` and empty the
+    form; on a refused save show the reason and return False."""
+    from registry.writes import RuleError
+
+    try:
+        with st.spinner("Saving…"):
+            action()
+    except RuleError as error:
+        st.error(str(error))
+        return False
+    after_save(message, form)
+    return True
+
+
+def after_save(message: str, form: str | None = None) -> None:
     st.cache_data.clear()
+    if form:
+        st.session_state[form + "version"] = st.session_state.get(form + "version", 0) + 1
     st.session_state["flash"] = message
     st.rerun()

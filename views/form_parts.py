@@ -1,0 +1,70 @@
+"""Form pieces shared by the editor pages: findings, the Client_ID field and the similar-names table."""
+from __future__ import annotations
+
+import pandas as pd
+import streamlit as st
+
+from registry import config
+from registry.checks import Finding, similar_names
+from views import data
+
+KEY_TYPE_HELP = {
+    "id": "Client_ID is the source's own ID (ATS account, Civil Service code).",
+    "name": "Client_ID is the name the source sends.",
+    "optional": "Client_ID may be blank: the scraper sets the Jobiqo ID itself.",
+}
+
+
+def client_id_field(method: str | None, source_name: str, key: str) -> str | None:
+    """The Client_ID input for a capture method: typed for id/optional methods, the source name for name ones."""
+    key_type = data.methods().get(method or "")
+    if key_type is None:
+        return None
+    if key_type == "name":
+        st.text_input("Client_ID", value=source_name, disabled=True)   # no key: follows the source name
+        st.caption(KEY_TYPE_HELP[key_type])
+        return source_name
+    label = "Client_ID" if key_type == "id" else "Client_ID (optional)"
+    client_id = st.text_input(label, key=key).strip() or None
+    st.caption(KEY_TYPE_HELP[key_type])
+    return client_id
+
+
+def show_findings(findings: list[Finding], confirm_key: str) -> bool:
+    """Show the findings; True when nothing blocks the save and any 'confirm' finding has been ticked."""
+    ok = True
+    for f in findings:
+        if f.level == "block":
+            st.error(f.message)
+            ok = False
+        elif f.level == "info":
+            st.info(f.message)
+    confirms = [f for f in findings if f.level == "confirm"]
+    for f in confirms:
+        st.warning(f.message)
+    if confirms and not st.checkbox("I've checked: this is a different organisation", key=confirm_key):
+        ok = False
+    return ok
+
+
+def similar_table(name: str, clients: pd.DataFrame, mapping: pd.DataFrame, clients_only: bool = False) -> pd.DataFrame:
+    """Show names that look like `name` (pending employers included); returns them."""
+    found = similar_names(name, clients, mapping)
+    if clients_only:
+        found = found[found["where"] == "Client list"]
+    if found.empty:
+        st.caption(f"No similar names (score {config.SIMILAR_SHOW}+).")
+        return found
+    st.caption("Similar names already in the registry")
+    st.dataframe(found[["name", "where", "jobiqo_org_id", "score"]], hide_index=True, use_container_width=True,
+                 column_config={"name": "Name", "where": "Where",
+                                "jobiqo_org_id": st.column_config.NumberColumn("Jobiqo ID", format="%d"),
+                                "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100,
+                                                                         format="%d")})
+    return found
+
+
+def jobiqo_link(jobiqo_org_id: int | None) -> None:
+    if jobiqo_org_id is not None:
+        st.link_button(f"Open {jobiqo_org_id} in Jobiqo", data.jobiqo_url(jobiqo_org_id),
+                       help="Opens Jobiqo in your own browser, so you can check the ID and name.")
