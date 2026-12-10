@@ -13,6 +13,7 @@ LABELS = {
     "job_boards": "Job boards",
     "output_feed": "Output feed",
     "status": "Status",
+    "status_since": "Status since",
     "government_code": "Government code",
     "client_type": "Client type",
     "nation": "Nation",
@@ -35,6 +36,15 @@ LABELS = {
     "capture_method": "Capture method",
     "jobiqo": "Jobiqo",
 }
+
+
+def status_label(status) -> str:
+    """'dissolved_posting' -> 'Dissolved – still posting'; an unknown value is shown as it is."""
+    return config.CLIENT_STATUSES.get(status, status)
+
+
+def with_status_labels(df: pd.DataFrame, column: str = "status") -> pd.DataFrame:
+    return df.assign(**{column: df[column].map(status_label)}) if column in df.columns else df
 
 
 @st.cache_resource

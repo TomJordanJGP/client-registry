@@ -87,8 +87,10 @@ def jobiqo_link(jobiqo_org_id: int | None) -> None:
 
 def client_picker(label: str, clients: pd.DataFrame, key: str, current: int | None = None,
                   first: list[int] | None = None, **kwargs) -> int | None:
-    """A searchable choice of active clients as 'name (ID)'. `first` puts those IDs at the top."""
-    active = clients[clients["status"] == "active"].sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
+    """A searchable choice of clients as 'name (ID)', leaving out merged and dissolved ones (no new mapping rows
+    may point to them). `first` puts those IDs at the top."""
+    active = clients[~clients["status"].isin(config.GONE_STATUSES)].sort_values(
+        "jobiqo_org_name", key=lambda s: s.str.lower())
     labels = dict(zip(active["jobiqo_org_id"].astype(int),
                       [f"{n} ({i})" for n, i in zip(active["jobiqo_org_name"], active["jobiqo_org_id"])]))
     ids = list(labels)

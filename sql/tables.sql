@@ -8,8 +8,11 @@ CREATE TABLE IF NOT EXISTS `{ds}.client_list` (
   created_at      TIMESTAMP NOT NULL,
   created_by      STRING    NOT NULL,
   updated_at      TIMESTAMP NOT NULL,
-  updated_by      STRING    NOT NULL
+  updated_by      STRING    NOT NULL,
+  status_since    TIMESTAMP
 );
+-- Added 10 Dec 2026 to tables made before then; NULL until the status is first set (read as created_at).
+ALTER TABLE `{ds}.client_list` ADD COLUMN IF NOT EXISTS status_since TIMESTAMP;
 
 CREATE TABLE IF NOT EXISTS `{ds}.client_mapping` (
   mapping_id      STRING    NOT NULL,

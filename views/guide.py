@@ -32,10 +32,22 @@ The forms show the right box for the method you choose, so you don't need to rem
 """
 
 STATUSES = """
-- **Active**: in use.
-- **Pending** (mapping rows only): an employer a source sends us that isn't set up on Jobiqo yet. It waits
-  on the Pending page until an editor attaches it to a client.
-- **Retired**: no longer in use. Nothing is ever deleted, so a retired row keeps its history.
+Every **client** has a status. It tells the feed health monitor whether a client with no jobs is a problem:
+
+| Status | Meaning | No jobs is... |
+|---|---|---|
+| **New** | Just added (every new client starts here). Its jobs may not have started yet | expected at first |
+| **Active** | Working with us | a problem |
+| **Dormant** | Still exists, but not working with us now. It may come back | expected |
+| **Merged** | Taken over by another organisation, for example an abolished council | expected |
+| **Dissolved** | No longer exists | expected |
+| **Dissolved – still posting** | Closed on its register, but its jobs still arrive | expected when they stop |
+
+A client still New after 90 days is listed on Problems, so someone sets it to Active or Dormant.
+
+**Mapping rows** are active, **pending** (an employer a source sends us that isn't set up on Jobiqo yet: it
+waits on the Pending page until an editor attaches it to a client) or **retired** (no longer used). Nothing
+is ever deleted, so a retired row keeps its history.
 """
 
 FINDING_THINGS = """
@@ -64,9 +76,12 @@ employer instead.
 offered first). If its organisation isn't on Jobiqo yet, create it there, then use New client and choose
 *Set up a pending employer*.
 
-**Changing things.** **Edit** renames a client or changes its job boards or output feed, and changes,
-moves or retires a mapping row. Each row shows its last changes and who made them. To retire a client,
-first move or retire its active mapping rows.
+**Changing things.** **Edit** renames a client or changes its job boards, output feed or status, and
+changes, moves or retires a mapping row. Each row shows its last changes and who made them.
+
+**When a client merges or dissolves**, set its status on Edit. Its mapping rows stay where they are, but
+Problems lists them until you move them to the client that now has the jobs (or retire them). New mapping
+rows can't point to a merged or dissolved client.
 
 **Possible duplicates.** On Problems, if a pair really are two organisations, press **Not a duplicate**.
 It drops off the list; **Undo** (under *Marked as not duplicates*) puts it back.

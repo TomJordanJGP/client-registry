@@ -35,6 +35,7 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - Every change to the registry tables goes through `registry/writes.py` (one checked, logged transaction).
   No hand edits in the console, no other scripts writing to them.
 - User values reach SQL only as query parameters. Table names come from code.
-- Dev first. Only `scripts/first_load.py --live` (into empty tables) and the deployed app touch live.
+- Dev first. Only `scripts/first_load.py --live` (into empty tables), `scripts/load_statuses.py --live` (a
+  status list Tom reviewed, after he approved the same load on dev) and the deployed app touch live.
 - The registry never calls Jobiqo. Jobiqo links open in the user's own browser.
 - Design this project on its own terms: don't plan around other projects until Tom raises them.

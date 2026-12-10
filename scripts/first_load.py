@@ -46,7 +46,9 @@ def main() -> None:
     print("\n".join(load.report[:4]), f"\nFull report: {OUT / 'report.txt'}")
 
     cl = bq.client()
-    tables = {"client_list": stamp(load.clients, True), "client_mapping": stamp(load.mapping, True),
+    clients = stamp(load.clients, True)
+    tables = {"client_list": clients.assign(status_since=clients["created_at"]),
+              "client_mapping": stamp(load.mapping, True),
               "client_details": stamp(load.details, False)}
     if args.live and any(bq.count(cl, dataset, t) for t in tables):
         sys.exit("Live tables are not empty: refusing to load.")

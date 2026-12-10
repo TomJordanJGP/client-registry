@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from registry import config
 from views import browse, data
 
 PER = {"client": "Client", "mapping": "Mapping row"}
@@ -12,8 +13,8 @@ PER = {"client": "Client", "mapping": "Mapping row"}
 # shape: one row per client can only show a client's mapping rows summed up.
 GROUPS = {
     "Client fields": {
-        "client": ["jobiqo_org_id", "jobiqo_org_name", "job_boards", "output_feed", "status"],
-        "mapping": ["jobiqo_org_id", "jobiqo_org_name", "job_boards", "output_feed", "status"],
+        shape: ["jobiqo_org_id", "jobiqo_org_name", "job_boards", "output_feed", "status", "status_since"]
+        for shape in PER
     },
     "Detail fields": {
         shape: ["government_code", "client_type", "nation", "council_tier", "ats_platform", "careers_url",
@@ -38,10 +39,13 @@ def fields(shape: str) -> list[str]:
 
 
 def rows(shape: str, include_retired: bool) -> pd.DataFrame:
+    """Merged and dissolved clients (one row per client) and retired mapping rows only when asked for."""
     clients = data.table("master_client_list")
     if shape == "client":
-        df = clients if include_retired else clients[clients["status"] == "active"]
-        return df.sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
+        if not include_retired:
+            clients = clients[~clients["status"].isin(config.GONE_STATUSES)]
+        return data.with_status_labels(clients).sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
+    clients = data.with_status_labels(clients)
     mapping = data.table("master_client_mapping")[
         ["mapping_id", "client_id", "client_org_name", "capture_method", "status", "jobiqo_org_id"]
     ].rename(columns={"status": "mapping_status"})
@@ -64,7 +68,8 @@ def page() -> None:
     per = st.query_params.get("per", st.session_state.get("my_table_per", "client"))
     shape = st.radio("One row per", list(PER), format_func=PER.get, horizontal=True,
                      index=list(PER).index(per) if per in PER else 0, key="my_table_shape")
-    include_retired = st.checkbox("Include retired rows", key="my_table_retired")
+    include_retired = st.checkbox("Include merged and dissolved clients, and retired mapping rows",
+                                  key="my_table_retired")
 
     ticked = set()
     for column, (group, members) in zip(st.columns(len(GROUPS)), GROUPS.items()):

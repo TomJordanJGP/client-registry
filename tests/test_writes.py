@@ -81,10 +81,49 @@ def test_move_a_mapping_row_to_another_client(bqds):
     mid = rows(cl, ds, "client_mapping", "client_id = '91001'").iloc[0]["mapping_id"]
     writes.update_mapping(cl, ds, "t", mid, "91001", "Old Centre", "Ats client", 9102)
     assert rows(cl, ds, "client_mapping", f"mapping_id = '{mid}'").iloc[0]["jobiqo_org_id"] == 9102
-    with pytest.raises(RuleError, match="Move or retire"):
-        writes.set_client_status(cl, ds, "t", 9102, "retired")        # still has an active row
-    writes.set_client_status(cl, ds, "t", 9101, "retired")            # nothing points here any more
-    assert rows(cl, ds, "client_list", "jobiqo_org_id = 9101").iloc[0]["status"] == "retired"
+
+
+def test_client_status_new_then_changed_and_merged_clients_take_no_new_rows(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9111, "Old District Council", "jobsgopublic", None,
+                      mapping=NewMapping("91101", "Old District Council", "Ats client"))
+    writes.add_client(cl, ds, "t", 9112, "New Unitary Council", "jobsgopublic", None)
+    row = rows(cl, ds, "client_list", "jobiqo_org_id = 9111").iloc[0]
+    assert row["status"] == "new" and pd.notna(row["status_since"])        # every new client starts New
+
+    writes.set_client_status(cl, ds, "t", 9111, "merged")      # allowed with an active row: Problems lists it
+    assert rows(cl, ds, "client_list", "jobiqo_org_id = 9111").iloc[0]["status"] == "merged"
+    assert len(rows(cl, ds, "change_log", "row_key = '9111' AND action = 'status'")) == 1
+    with pytest.raises(RuleError, match="already has this status"):
+        writes.set_client_status(cl, ds, "t", 9111, "merged")
+    with pytest.raises(ValueError):
+        writes.set_client_status(cl, ds, "t", 9111, "retired")
+
+    with pytest.raises(RuleError, match="merged or dissolved"):                 # no new row to a merged client
+        writes.add_mapping(cl, ds, "t", "91102", "Old District HR", "Ats client", 9111)
+    mid = rows(cl, ds, "client_mapping", "client_id = '91101'").iloc[0]["mapping_id"]
+    writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "Ats client", 9111)
+    writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "Ats client", 9112)
+    with pytest.raises(RuleError, match="merged or dissolved"):                 # and none moved back to it
+        writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "Ats client", 9111)
+    pending = writes.add_mapping(cl, ds, "t", "91103", "Old District Schools", "Ats client", None)
+    with pytest.raises(RuleError, match="merged or dissolved"):
+        writes.activate_mapping(cl, ds, "t", pending, 9111)
+
+
+def test_set_statuses_changes_many_in_one_go_and_logs_only_changes(bqds):
+    cl, ds = bqds
+    for i in (9121, 9122, 9123):
+        writes.add_client(cl, ds, "t", i, f"Status Load Body {i}", "jobsgopublic", None)
+    writes.set_statuses(cl, ds, "load", {9121: "active", 9122: "dormant", 9123: "new"})
+    got = rows(cl, ds, "client_list", "jobiqo_org_id IN (9121, 9122, 9123)").set_index("jobiqo_org_id")
+    assert got["status"].to_dict() == {9121: "active", 9122: "dormant", 9123: "new"}
+    assert len(rows(cl, ds, "change_log", "changed_by = 'load'")) == 2        # 9123 was already new
+    with pytest.raises(RuleError, match="not in the client list"):
+        writes.set_statuses(cl, ds, "load", {9121: "dormant", 1: "active"})
+    assert rows(cl, ds, "client_list", "jobiqo_org_id = 9121").iloc[0]["status"] == "active"  # all or nothing
+    with pytest.raises(ValueError):
+        writes.set_statuses(cl, ds, "load", {9121: "retired"})
 
 
 def test_rename_client_and_retire_mapping(bqds):

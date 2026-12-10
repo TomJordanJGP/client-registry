@@ -29,7 +29,9 @@ def build(cl: bigquery.Client, dataset: str) -> None:
             bq.A("feeds", config.STARTING_OUTPUT_FEEDS)])
     views = bq.SQL_DIR / "views.sql"
     if views.exists():
-        bq.run(cl, bq.render(views.read_text(), dataset, job_board_values=config.JOB_BOARD_VALUES))
+        sql = views.read_text().replace("{new_review_days}", str(int(config.NEW_REVIEW_DAYS)))
+        bq.run(cl, bq.render(sql, dataset, job_board_values=config.JOB_BOARD_VALUES,
+                             gone_statuses=config.GONE_STATUSES, client_statuses=config.CLIENT_STATUSES))
 
 
 if __name__ == "__main__":

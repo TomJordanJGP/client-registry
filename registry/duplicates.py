@@ -1,4 +1,5 @@
-"""Possible duplicate clients: pairs of active clients that look like one organisation entered twice.
+"""Possible duplicate clients: pairs of clients (not merged or dissolved) that look like one organisation
+entered twice.
 
 A pair is flagged when the names are near-identical (a typo, or only 'The' / 'Ltd' between them), or when
 both clients have the same HQ website and HQ postcode. Exact name repeats are rule 2 on the Problems page,
@@ -41,7 +42,7 @@ def find(clients: pd.DataFrame, details: pd.DataFrame, marked: pd.DataFrame) -> 
     """Possible duplicate pairs (smaller Jobiqo ID first) with the reason they were flagged.
 
     clients: client_list rows; details: client_details rows; marked: not_duplicates rows."""
-    active = clients[clients["status"] == "active"].reset_index(drop=True)
+    active = clients[~clients["status"].isin(config.GONE_STATUSES)].reset_index(drop=True)
     names = dict(zip(active["jobiqo_org_id"].astype(int), active["jobiqo_org_name"]))
     reasons: dict[tuple[int, int], list[str]] = {}
 

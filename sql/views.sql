@@ -1,6 +1,7 @@
 CREATE OR REPLACE VIEW `{ds}.master_client_list` AS
 SELECT
   c.jobiqo_org_id, c.jobiqo_org_name, c.job_boards, c.output_feed, c.status,
+  COALESCE(c.status_since, c.created_at) AS status_since,
   d.government_code, d.client_type, d.nation, d.council_tier, d.ats_platform, d.careers_url,
   d.paid_feed, d.hq_street, d.hq_city, d.hq_county, d.hq_postcode, d.hq_region, d.hq_country,
   d.hq_website,
@@ -20,7 +21,7 @@ LEFT JOIN (
 CREATE OR REPLACE VIEW `{ds}.master_client_mapping` AS
 SELECT
   m.mapping_id, m.client_id, m.client_org_name, m.capture_method, m.status, m.jobiqo_org_id,
-  c.jobiqo_org_name, c.job_boards, c.output_feed
+  c.jobiqo_org_name, c.job_boards, c.output_feed, c.status AS client_status
 FROM `{ds}.client_mapping` AS m
 LEFT JOIN `{ds}.client_list` AS c ON c.jobiqo_org_id = m.jobiqo_org_id;
 
@@ -43,7 +44,7 @@ FROM c GROUP BY name_key HAVING COUNT(*) > 1
 UNION ALL
 SELECT 3, 'Job boards missing or not valid', 'client_list', CAST(jobiqo_org_id AS STRING),
        CONCAT(jobiqo_org_name, ': ', IFNULL(job_boards, '(blank)'))
-FROM c WHERE status = 'active' AND IFNULL(job_boards, '') NOT IN ({job_board_values})
+FROM c WHERE status NOT IN ({gone_statuses}) AND IFNULL(job_boards, '') NOT IN ({job_board_values})
 UNION ALL
 SELECT 4, 'Client_ID appears more than once', 'client_mapping', ANY_VALUE(client_id),
        STRING_AGG(CONCAT(client_org_name, ' -> ', IFNULL(CAST(jobiqo_org_id AS STRING), 'pending')), ' | ')
@@ -69,10 +70,16 @@ UNION ALL
 SELECT 6, 'Pending row already has a Jobiqo ID', 'client_mapping', mapping_id, client_org_name
 FROM m WHERE status = 'pending' AND jobiqo_org_id IS NOT NULL
 UNION ALL
-SELECT 6, 'Points to a client that is missing or retired', 'client_mapping', m.mapping_id,
+SELECT 6, 'Points to a client that is missing', 'client_mapping', m.mapping_id,
        CONCAT(m.client_org_name, ' -> ', CAST(m.jobiqo_org_id AS STRING))
-FROM m LEFT JOIN c ON c.jobiqo_org_id = m.jobiqo_org_id AND c.status = 'active'
+FROM m LEFT JOIN c ON c.jobiqo_org_id = m.jobiqo_org_id
 WHERE m.status = 'active' AND m.jobiqo_org_id IS NOT NULL AND c.jobiqo_org_id IS NULL
+UNION ALL
+SELECT 6, 'Points to a merged or dissolved client', 'client_mapping', m.mapping_id,
+       CONCAT(m.client_org_name, ' -> ', c.jobiqo_org_name, ' (', CAST(c.jobiqo_org_id AS STRING), ', ',
+              c.status, ')')
+FROM m JOIN c ON c.jobiqo_org_id = m.jobiqo_org_id
+WHERE m.status = 'active' AND c.status IN ({gone_statuses})
 UNION ALL
 SELECT 7, 'Capture method missing or not on the list', 'client_mapping', mapping_id,
        CONCAT(client_org_name, ': ', IFNULL(capture_method, '(blank)'))
@@ -83,7 +90,7 @@ FROM c LEFT JOIN `{ds}.output_feeds` AS f ON f.output_feed = c.output_feed
 WHERE c.output_feed IS NOT NULL AND f.output_feed IS NULL
 UNION ALL
 SELECT 7, 'Status not valid', 'client_list', CAST(jobiqo_org_id AS STRING), status
-FROM c WHERE status NOT IN ('active', 'retired')
+FROM c WHERE status NOT IN ({client_statuses})
 UNION ALL
 SELECT 7, 'Status not valid', 'client_mapping', mapping_id, status
 FROM m WHERE status NOT IN ('pending', 'active')
@@ -95,4 +102,10 @@ WHERE c.jobiqo_org_id IS NULL
 UNION ALL
 SELECT 8, 'Details appear more than once', 'client_details', CAST(jobiqo_org_id AS STRING),
        CAST(COUNT(*) AS STRING)
-FROM `{ds}.client_details` GROUP BY jobiqo_org_id HAVING COUNT(*) > 1;
+FROM `{ds}.client_details` GROUP BY jobiqo_org_id HAVING COUNT(*) > 1
+UNION ALL
+SELECT 9, 'Still New after {new_review_days} days: set it to Active or Dormant', 'client_list',
+       CAST(jobiqo_org_id AS STRING),
+       CONCAT(jobiqo_org_name, ': new since ', FORMAT_TIMESTAMP('%e %b %Y', COALESCE(status_since, created_at)))
+FROM c WHERE status = 'new'
+  AND COALESCE(status_since, created_at) < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {new_review_days} DAY);

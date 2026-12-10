@@ -14,7 +14,7 @@ from google.api_core.exceptions import GoogleAPICallError
 from google.cloud import bigquery
 
 from . import config
-from .bq import A, I, S, render, run
+from .bq import A, I, IA, S, render, run
 from .names import name_key
 
 
@@ -64,15 +64,22 @@ MAPPING_CHECKS = (
             " AND o.mapping_id != @m_mapping_id)",
             "This name is already in the mapping for a source that matches on names.")
     + _fail("@m_jobiqo_org_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM `{ds}.client_list`"
-            " WHERE jobiqo_org_id = @m_jobiqo_org_id AND status = 'active')",
-            "That client is not active in the client list.")
+            " WHERE jobiqo_org_id = @m_jobiqo_org_id)", "That client is not in the client list.")
+    # A row may not be added to, or moved to, a merged or dissolved client. A row already pointing to one
+    # can still be edited (Problems lists it until it is moved or retired).
+    + _fail("@m_jobiqo_org_id IS NOT NULL AND EXISTS (SELECT 1 FROM `{ds}.client_list`"
+            " WHERE jobiqo_org_id = @m_jobiqo_org_id AND status IN UNNEST(@gone_statuses))"
+            " AND NOT EXISTS (SELECT 1 FROM `{ds}.client_mapping`"
+            " WHERE mapping_id = @m_mapping_id AND jobiqo_org_id = @m_jobiqo_org_id)",
+            "That client is merged or dissolved: map the source to the client that now has its jobs.")
 )
 
 LOG = "INSERT INTO `{ds}.change_log` (changed_at, changed_by, table_name, row_key, action, before, after)\n"
 
 
 def _common(user: str) -> list:
-    return [S("user", user), A("job_board_values", config.JOB_BOARD_VALUES)]
+    return [S("user", user), A("job_board_values", config.JOB_BOARD_VALUES),
+            A("gone_statuses", config.GONE_STATUSES)]
 
 
 def _client_params(jobiqo_org_id: int, name: str, job_boards: str | None,
@@ -105,8 +112,8 @@ VALUES (@m_mapping_id, @m_client_id, @m_client_key, @m_name, @m_name_key, @m_cap
 ACTIVATE = (
     _exists("client_mapping", "mapping_id = @p_mapping_id AND status = 'pending'",
             "That row is no longer pending.")
-    + _exists("client_list", "jobiqo_org_id = @p_jobiqo_org_id AND status = 'active'",
-              "That client is not active in the client list.")
+    + _exists("client_list", "jobiqo_org_id = @p_jobiqo_org_id AND status NOT IN UNNEST(@gone_statuses)",
+              "That client is not in the client list, or is merged or dissolved.")
     + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_mapping', mapping_id, 'activate', TO_JSON(t),
   TO_JSON(STRUCT(@p_jobiqo_org_id AS jobiqo_org_id, 'active' AS status))
 FROM `{ds}.client_mapping` AS t WHERE mapping_id = @p_mapping_id;
@@ -143,9 +150,9 @@ def add_client(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int,
         "EXISTS (SELECT 1 FROM `{ds}.client_list` WHERE jobiqo_org_id = @c_jobiqo_org_id)",
         "This Jobiqo ID is already in the client list.") + """
 INSERT INTO `{ds}.client_list` (jobiqo_org_id, jobiqo_org_name, name_key, job_boards, output_feed, status,
-  created_at, created_by, updated_at, updated_by)
-VALUES (@c_jobiqo_org_id, @c_name, @c_name_key, @c_job_boards, @c_output_feed, 'active',
-  CURRENT_TIMESTAMP(), @user, CURRENT_TIMESTAMP(), @user);
+  status_since, created_at, created_by, updated_at, updated_by)
+VALUES (@c_jobiqo_org_id, @c_name, @c_name_key, @c_job_boards, @c_output_feed, 'new',
+  CURRENT_TIMESTAMP(), CURRENT_TIMESTAMP(), @user, CURRENT_TIMESTAMP(), @user);
 """ + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'client_list', CAST(@c_jobiqo_org_id AS STRING), 'add', NULL,
   TO_JSON(STRUCT(@c_jobiqo_org_id AS jobiqo_org_id, @c_name AS jobiqo_org_name,
                  @c_job_boards AS job_boards, @c_output_feed AS output_feed)));
@@ -195,20 +202,50 @@ WHERE jobiqo_org_id = @c_jobiqo_org_id;
 
 def set_client_status(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int,
                       status: str) -> None:
-    """Retire a client (only once no active mapping row points to it) or make it active again."""
-    if status not in ("active", "retired"):
+    """Change a client's status (any status to any other). Mapping rows that point to a client made merged
+    or dissolved are not touched: Problems lists them until an editor moves or retires them."""
+    if status not in config.CLIENT_STATUSES:
         raise ValueError(status)
-    body = _exists("client_list", "jobiqo_org_id = @c_jobiqo_org_id", "That client no longer exists.")
-    if status == "retired":
-        body += _fail("EXISTS (SELECT 1 FROM `{ds}.client_mapping` WHERE jobiqo_org_id = @c_jobiqo_org_id"
-                      " AND status = 'active')", "Move or retire its mapping rows first.")
-    body += LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_list', CAST(jobiqo_org_id AS STRING), @status,
+    body = _exists("client_list", "jobiqo_org_id = @c_jobiqo_org_id", "That client no longer exists.") \
+        + _fail("EXISTS (SELECT 1 FROM `{ds}.client_list` WHERE jobiqo_org_id = @c_jobiqo_org_id"
+                " AND status = @status)", "The client already has this status.") \
+        + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_list', CAST(jobiqo_org_id AS STRING), 'status',
   TO_JSON(t), TO_JSON(STRUCT(@status AS status))
 FROM `{ds}.client_list` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id;
-UPDATE `{ds}.client_list` SET status = @status, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+UPDATE `{ds}.client_list` SET status = @status, status_since = CURRENT_TIMESTAMP(),
+  updated_at = CURRENT_TIMESTAMP(), updated_by = @user
 WHERE jobiqo_org_id = @c_jobiqo_org_id;
 """
     _save(cl, dataset, body, _common(user) + [I("c_jobiqo_org_id", jobiqo_org_id), S("status", status)])
+
+
+STATUS_UPDATES = "(SELECT i AS jobiqo_org_id, @s_statuses[OFFSET(o)] AS status FROM UNNEST(@s_ids) AS i WITH OFFSET o)"
+
+
+def set_statuses(cl: bigquery.Client, dataset: str, user: str, statuses: dict[int, str]) -> None:
+    """Set many clients' statuses in one transaction (the first status load). Each client whose status changes
+    is logged like a single change; one that keeps its status only gets status_since if it had none."""
+    bad = sorted({s for s in statuses.values() if s not in config.CLIENT_STATUSES})
+    if bad:
+        raise ValueError(f"not a client status: {bad}")
+    if not statuses:
+        return
+    body = _fail("EXISTS (SELECT 1 FROM UNNEST(@s_ids) AS i WHERE i NOT IN"
+                 " (SELECT jobiqo_org_id FROM `{ds}.client_list`))",
+                 "Some of these Jobiqo IDs are not in the client list.") + LOG + f"""SELECT CURRENT_TIMESTAMP(), @user,
+  'client_list', CAST(t.jobiqo_org_id AS STRING), 'status', TO_JSON(t), TO_JSON(STRUCT(n.status AS status))
+FROM `{{ds}}.client_list` AS t JOIN {STATUS_UPDATES} AS n ON n.jobiqo_org_id = t.jobiqo_org_id
+WHERE t.status != n.status;
+UPDATE `{{ds}}.client_list` AS t
+SET status = n.status, status_since = CURRENT_TIMESTAMP(), updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+FROM {STATUS_UPDATES} AS n
+WHERE n.jobiqo_org_id = t.jobiqo_org_id AND t.status != n.status;
+UPDATE `{{ds}}.client_list` AS t SET status_since = CURRENT_TIMESTAMP()
+FROM {STATUS_UPDATES} AS n
+WHERE n.jobiqo_org_id = t.jobiqo_org_id AND t.status_since IS NULL;
+"""
+    ids = list(statuses)
+    _save(cl, dataset, body, _common(user) + [IA("s_ids", ids), A("s_statuses", [statuses[i] for i in ids])])
 
 
 def update_mapping(cl: bigquery.Client, dataset: str, user: str, mapping_id: str, client_id: str | None,

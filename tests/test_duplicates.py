@@ -39,9 +39,9 @@ def test_different_organisations_with_similar_names_are_not_flagged():
     assert found.empty
 
 
-def test_exact_name_repeats_are_left_to_rule_2_and_retired_clients_ignored():
+def test_exact_name_repeats_are_left_to_rule_2_and_merged_clients_ignored():
     found = duplicates.find(clients((1, "Same Name"), (2, "Same  Name."), (3, "Riverside Heritage Commission"),
-                                    (4, "Riverside Heritage Commmission", "retired")), NO_DETAILS, NONE_MARKED)
+                                    (4, "Riverside Heritage Commmission", "merged")), NO_DETAILS, NONE_MARKED)
     assert found.empty
 
 

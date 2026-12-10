@@ -59,10 +59,10 @@ def _possible_duplicates(pairs: pd.DataFrame) -> None:
     if pairs.empty:
         st.success("No clients look like duplicates.")
         return
-    st.caption("Pairs of active clients that may be one organisation entered twice: near-identical names, "
-               "or the same HQ website and postcode. If they are one organisation, move the mapping rows "
-               "to the client to keep and retire the other on the Edit page. If they are different, an "
-               "editor marks them Not a duplicate and they leave this list for good.")
+    st.caption("Pairs of clients (not merged or dissolved) that may be one organisation entered twice: "
+               "near-identical names, or the same HQ website and postcode. If they are one organisation, move "
+               "the mapping rows to the client to keep and set the other to Merged on the Edit page. If they "
+               "are different, an editor marks them Not a duplicate and they leave this list for good.")
     editor = data.is_editor()
     widths = [3, 3, 2.6, 1.6] if editor else [3, 3, 3]
     head = st.columns(widths)

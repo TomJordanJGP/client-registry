@@ -49,6 +49,10 @@ def A(name: str, values: Iterable[str]) -> bigquery.ArrayQueryParameter:
     return bigquery.ArrayQueryParameter(name, "STRING", list(values))
 
 
+def IA(name: str, values: Iterable[int]) -> bigquery.ArrayQueryParameter:
+    return bigquery.ArrayQueryParameter(name, "INT64", [int(v) for v in values])
+
+
 def load_frame(cl: bigquery.Client, dataset: str, table: str, df: pd.DataFrame, replace: bool) -> None:
     """Load a DataFrame into an existing table, using the table's own schema."""
     ref = f"{config.ds(dataset)}.{table}"

@@ -4,6 +4,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from registry import config
 from views import data
 
 
@@ -28,13 +29,14 @@ def with_jobiqo_link(df: pd.DataFrame) -> pd.DataFrame:
 def column_config(columns, labels: dict | None = None) -> dict:
     """Readable headings, links shown as links, and IDs shown without thousands separators."""
     labels = labels or data.LABELS
-    config = {c: labels.get(c, c) for c in columns}
-    config["jobiqo"] = st.column_config.LinkColumn(labels["jobiqo"], display_text="Open")
+    out = {c: labels.get(c, c) for c in columns}
+    out["jobiqo"] = st.column_config.LinkColumn(labels["jobiqo"], display_text="Open")
     for c in ("careers_url", "hq_website"):
-        config[c] = st.column_config.LinkColumn(labels[c])
+        out[c] = st.column_config.LinkColumn(labels[c])
     for c in ("jobiqo_org_id", "mapping_rows"):
-        config[c] = st.column_config.NumberColumn(labels[c], format="%d")
-    return {c: v for c, v in config.items() if c in columns}
+        out[c] = st.column_config.NumberColumn(labels[c], format="%d")
+    out["status_since"] = st.column_config.DatetimeColumn(labels["status_since"], format="D MMM YYYY")
+    return {c: v for c, v in out.items() if c in columns}
 
 
 def show(df: pd.DataFrame, key: str, file_name: str, labels: dict | None = None) -> None:
@@ -51,10 +53,11 @@ def show(df: pd.DataFrame, key: str, file_name: str, labels: dict | None = None)
 def client_list() -> None:
     st.title("Client list")
     df = data.table("master_client_list").sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
-    status = st.radio("Status", ["Active", "Retired", "All"], horizontal=True, key="clients_status")
-    if status != "All":
-        df = df[df["status"] == status.lower()]
-    show(df, "clients", "client_list.csv")
+    statuses = st.multiselect("Status", list(config.CLIENT_STATUSES), format_func=data.status_label,
+                              placeholder="All statuses", key="clients_status")
+    if statuses:
+        df = df[df["status"].isin(statuses)]
+    show(data.with_status_labels(df), "clients", "client_list.csv")
 
 
 def client_mapping() -> None:
@@ -70,4 +73,5 @@ def client_mapping() -> None:
         df = df[df["capture_method"].isin(methods)]
     if statuses:
         df = df[df["status"].isin(statuses)]
-    show(df.drop(columns="mapping_id"), "mapping", "client_mapping.csv")
+    show(data.with_status_labels(df.drop(columns="mapping_id"), "client_status"), "mapping", "client_mapping.csv",
+         labels={**data.LABELS, "status": "Mapping status", "client_status": "Client status"})

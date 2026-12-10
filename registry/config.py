@@ -44,6 +44,19 @@ STARTING_OUTPUT_FEEDS = (
     "JGP External ATS | Tribepad",
 )
 
+# A client's status. The registry holds no job data: people set the status (a new client starts as 'new'),
+# and the feed health monitor reads it to know whether a client with no jobs is a problem.
+CLIENT_STATUSES = {
+    "new": "New",                          # just added: its jobs may not have started yet
+    "active": "Active",                    # working with us
+    "dormant": "Dormant",                  # still exists, not working with us now; may come back
+    "merged": "Merged",                    # taken over by another organisation (an abolished council)
+    "dissolved": "Dissolved",              # no longer exists
+    "dissolved_posting": "Dissolved – still posting",   # closed on its register, but its jobs still arrive
+}
+GONE_STATUSES = ("merged", "dissolved")    # no jobs expected: no new mapping rows, left out of duplicates
+NEW_REVIEW_DAYS = 90                       # a client still 'new' after this long is listed on Problems
+
 SIMILAR_SHOW = 80     # similar names at or above this score are shown (part of a name counts: 'Wirral')
 SIMILAR_LIMIT = 10    # at least this many are shown, more when more names contain every word typed
 SIMILAR_MAX_SHOWN = 100  # a very short search ('Primary School') is cut here, with a note to type more

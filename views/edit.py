@@ -1,4 +1,4 @@
-"""Edit: rename a client, change its job boards or output feed, retire it; change, move or retire a mapping row."""
+"""Edit: rename a client, change its job boards, output feed or status; change, move or retire a mapping row."""
 from __future__ import annotations
 
 import pandas as pd
@@ -25,7 +25,7 @@ def edit_client() -> None:
     clients, mapping = data.table("client_list"), data.table("client_mapping")
     k = data.form_key(FORM + "client_")
     ordered = clients.sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
-    labels = {int(i): f"{n} ({i})" + (" [retired]" if s == "retired" else "")
+    labels = {int(i): f"{n} ({i})" + (f" [{data.status_label(s)}]" if s in config.GONE_STATUSES else "")
               for i, n, s in zip(ordered["jobiqo_org_id"], ordered["jobiqo_org_name"], ordered["status"])}
     jobiqo_org_id = st.selectbox("Client", list(labels), index=None, format_func=labels.get,
                                  placeholder="Type to search", key=k + "pick")
@@ -60,25 +60,34 @@ def edit_client() -> None:
         st.caption("Changes: " + "; ".join(changed))
     ok = form_parts.show_findings(findings, k + "confirm")
 
-    left, right = st.columns([1, 4])
-    if left.button("Save changes", type="primary", disabled=not (ok and changed)):
+    if st.button("Save changes", type="primary", disabled=not (ok and changed)):
         data.save(lambda: writes.update_client(data.client(), data.dataset(), data.user(), jobiqo_org_id, name,
                                                job_boards, output_feed),
                   f"Saved {name} ({jobiqo_org_id}): " + "; ".join(changed), form=FORM + "client_")
-    active_rows = int(((mapping["jobiqo_org_id"] == jobiqo_org_id) & (mapping["status"] == "active")).sum())
-    if row["status"] == "active":
-        if right.button("Retire client", help="When the organisation no longer exists on Jobiqo. Its mapping rows "
-                                              "must be moved or retired first."):
-            data.save(lambda: writes.set_client_status(data.client(), data.dataset(), data.user(),
-                                                       jobiqo_org_id, "retired"),
-                      f"Retired {row['jobiqo_org_name']} ({jobiqo_org_id})", form=FORM + "client_")
-        if active_rows:
-            right.caption(f"{active_rows} active mapping row(s) point here.")
-    elif right.button("Make active again"):
-        data.save(lambda: writes.set_client_status(data.client(), data.dataset(), data.user(),
-                                                   jobiqo_org_id, "active"),
-                  f"{row['jobiqo_org_name']} ({jobiqo_org_id}) is active again", form=FORM + "client_")
+    status_section(row, mapping, k)
     form_parts.show_history("client_list", jobiqo_org_id)
+
+
+def status_section(row: pd.Series, mapping: pd.DataFrame, k: str) -> None:
+    """The client's status, saved on its own (a status change is not an edit of its details)."""
+    jobiqo_org_id = int(row["jobiqo_org_id"])
+    st.subheader("Status")
+    since = row["status_since"] if pd.notna(row.get("status_since")) else row["created_at"]
+    st.caption(f"{data.status_label(row['status'])} since {pd.Timestamp(since):%-d %b %Y}")
+    statuses = list(config.CLIENT_STATUSES)
+    left, right = st.columns([2, 3])
+    status = left.selectbox("Status", statuses, index=statuses.index(row["status"]) if row["status"] in statuses
+                            else None, format_func=data.status_label, key=k + "status",
+                            label_visibility="collapsed")
+    active_rows = int(((mapping["jobiqo_org_id"] == jobiqo_org_id) & (mapping["status"] == "active")).sum())
+    if status in config.GONE_STATUSES and active_rows:
+        right.warning(f"{active_rows} active mapping row(s) point to this client. They will be listed on Problems "
+                      "until they are moved to the client that now has the jobs, or retired.")
+    if left.button("Save status", disabled=status in (None, row["status"])):
+        data.save(lambda: writes.set_client_status(data.client(), data.dataset(), data.user(), jobiqo_org_id,
+                                                   status),
+                  f"{row['jobiqo_org_name']} ({jobiqo_org_id}) is now {data.status_label(status)}",
+                  form=FORM + "client_")
 
 
 def edit_mapping() -> None:
