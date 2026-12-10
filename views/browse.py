@@ -25,24 +25,25 @@ def with_jobiqo_link(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def column_config(columns) -> dict:
+def column_config(columns, labels: dict | None = None) -> dict:
     """Readable headings, links shown as links, and IDs shown without thousands separators."""
-    config = {c: data.LABELS.get(c, c) for c in columns}
-    config["jobiqo"] = st.column_config.LinkColumn(data.LABELS["jobiqo"], display_text="Open")
+    labels = labels or data.LABELS
+    config = {c: labels.get(c, c) for c in columns}
+    config["jobiqo"] = st.column_config.LinkColumn(labels["jobiqo"], display_text="Open")
     for c in ("careers_url", "hq_website"):
-        config[c] = st.column_config.LinkColumn(data.LABELS[c])
+        config[c] = st.column_config.LinkColumn(labels[c])
     for c in ("jobiqo_org_id", "mapping_rows"):
-        config[c] = st.column_config.NumberColumn(data.LABELS[c], format="%d")
+        config[c] = st.column_config.NumberColumn(labels[c], format="%d")
     return {c: v for c, v in config.items() if c in columns}
 
 
-def show(df: pd.DataFrame, key: str, file_name: str) -> None:
+def show(df: pd.DataFrame, key: str, file_name: str, labels: dict | None = None) -> None:
     """Search box, row count, the table, and a CSV download of the rows shown."""
     found = search_rows(df, st.text_input("Search", key=f"{key}_search", placeholder="Any name, ID or value"))
     st.caption(f"{len(found):,} of {len(df):,} rows")
     shown = with_jobiqo_link(found) if "jobiqo_org_id" in found.columns else found
     st.dataframe(shown, hide_index=True, use_container_width=True, height=600,
-                 column_config=column_config(shown.columns))
+                 column_config=column_config(shown.columns, labels))
     st.download_button("Download CSV", found.to_csv(index=False).encode("utf-8"), file_name=file_name,
                        mime="text/csv", key=f"{key}_download")
 
