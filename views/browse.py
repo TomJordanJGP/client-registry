@@ -42,7 +42,7 @@ def show(df: pd.DataFrame, key: str, file_name: str, labels: dict | None = None)
     found = search_rows(df, st.text_input("Search", key=f"{key}_search", placeholder="Any name, ID or value"))
     st.caption(f"{len(found):,} of {len(df):,} rows")
     shown = with_jobiqo_link(found) if "jobiqo_org_id" in found.columns else found
-    st.dataframe(shown, hide_index=True, use_container_width=True, height=600,
+    st.dataframe(shown, hide_index=True, width="stretch", height=600,
                  column_config=column_config(shown.columns, labels))
     st.download_button("Download CSV", found.to_csv(index=False).encode("utf-8"), file_name=file_name,
                        mime="text/csv", key=f"{key}_download")

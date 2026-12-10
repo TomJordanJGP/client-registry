@@ -19,7 +19,7 @@ def page() -> None:
                "isn't on Jobiqo yet, create it there, then use New client and choose 'Set up a pending employer'.")
     st.page_link(nav.NEW_CLIENT, label="New client", icon=":material/add:")
     st.dataframe(pending[["client_org_name", "capture_method", "created_at"]], hide_index=True,
-                 use_container_width=True, height=300,
+                 width="stretch", height=300,
                  column_config={"client_org_name": "Name the source uses", "capture_method": "Capture method",
                                 "created_at": st.column_config.DatetimeColumn("Added on", format="D MMM YYYY")})
 

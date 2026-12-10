@@ -34,7 +34,7 @@ def capture_methods() -> None:
     df = data.table("capture_methods").sort_values("capture_method", key=lambda s: s.str.lower())
     df["key_type"] = df["key_type"].map(KEY_TYPE_WORDS)
     table.dataframe(df[["capture_method", "key_type", "added_by", "added_at"]], hide_index=True,
-                    use_container_width=True, column_config={
+                    width="stretch", column_config={
                         "capture_method": st.column_config.TextColumn("Capture method"),
                         "key_type": st.column_config.TextColumn("Client_ID"), **ADDED})
 
@@ -57,7 +57,7 @@ def output_feeds() -> None:
     st.subheader("Output feeds")
     table, add = st.columns([3, 2], gap="large")
     df = data.table("output_feeds").sort_values("output_feed", key=lambda s: s.str.lower())
-    table.dataframe(df[["output_feed", "added_by", "added_at"]], hide_index=True, use_container_width=True,
+    table.dataframe(df[["output_feed", "added_by", "added_at"]], hide_index=True, width="stretch",
                     column_config={"output_feed": st.column_config.TextColumn("Output feed"), **ADDED})
 
     k = data.form_key(FORM + "feed_")

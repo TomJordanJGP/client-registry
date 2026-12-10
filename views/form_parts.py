@@ -57,7 +57,7 @@ def similar_table(name: str, clients: pd.DataFrame, mapping: pd.DataFrame, clien
         st.caption(f"No similar names (score {config.SIMILAR_SHOW}+).")
         return found
     st.caption("Similar names already in the registry")
-    st.dataframe(found[["name", "where", "jobiqo_org_id", "score"]], hide_index=True, use_container_width=True,
+    st.dataframe(found[["name", "where", "jobiqo_org_id", "score"]], hide_index=True, width="stretch",
                  column_config={"name": "Name", "where": "Where",
                                 "jobiqo_org_id": st.column_config.NumberColumn("Jobiqo ID", format="%d"),
                                 "score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100,
@@ -93,7 +93,7 @@ def show_history(table_name: str, row_key: str) -> None:
     if log.empty:
         st.caption("None yet.")
     else:
-        st.dataframe(log, hide_index=True, use_container_width=True,
+        st.dataframe(log, hide_index=True, width="stretch",
                      column_config={"changed_at": st.column_config.DatetimeColumn("When", format="D MMM YYYY, HH:mm"),
                                     "changed_by": "Who", "action": "Change", "before": "Before", "after": "After"})
 
