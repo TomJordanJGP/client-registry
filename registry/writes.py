@@ -170,3 +170,99 @@ def activate_mapping(cl: bigquery.Client, dataset: str, user: str, mapping_id: s
     """Attach a pending row to an existing client."""
     _save(cl, dataset, ACTIVATE,
           _common(user) + [S("p_mapping_id", mapping_id), I("p_jobiqo_org_id", jobiqo_org_id)])
+
+
+def update_client(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int, name: str,
+                  job_boards: str | None, output_feed: str | None) -> None:
+    """Change a client's name (after it changed on Jobiqo), job boards or output feed."""
+    body = _exists("client_list", "jobiqo_org_id = @c_jobiqo_org_id", "That client no longer exists.") \
+        + CLIENT_CHECKS + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_list', CAST(jobiqo_org_id AS STRING),
+  'edit', TO_JSON(t), TO_JSON(STRUCT(@c_name AS jobiqo_org_name, @c_job_boards AS job_boards,
+                                    @c_output_feed AS output_feed))
+FROM `{ds}.client_list` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id;
+UPDATE `{ds}.client_list`
+SET jobiqo_org_name = @c_name, name_key = @c_name_key, job_boards = @c_job_boards,
+    output_feed = @c_output_feed, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE jobiqo_org_id = @c_jobiqo_org_id;
+"""
+    _save(cl, dataset, body, _common(user) + _client_params(jobiqo_org_id, name, job_boards, output_feed))
+
+
+def set_client_status(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int,
+                      status: str) -> None:
+    """Retire a client (only once no active mapping row points to it) or make it active again."""
+    if status not in ("active", "retired"):
+        raise ValueError(status)
+    body = _exists("client_list", "jobiqo_org_id = @c_jobiqo_org_id", "That client no longer exists.")
+    if status == "retired":
+        body += _fail("EXISTS (SELECT 1 FROM `{ds}.client_mapping` WHERE jobiqo_org_id = @c_jobiqo_org_id"
+                      " AND status = 'active')", "Move or retire its mapping rows first.")
+    body += LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_list', CAST(jobiqo_org_id AS STRING), @status,
+  TO_JSON(t), TO_JSON(STRUCT(@status AS status))
+FROM `{ds}.client_list` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id;
+UPDATE `{ds}.client_list` SET status = @status, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE jobiqo_org_id = @c_jobiqo_org_id;
+"""
+    _save(cl, dataset, body, _common(user) + [I("c_jobiqo_org_id", jobiqo_org_id), S("status", status)])
+
+
+def update_mapping(cl: bigquery.Client, dataset: str, user: str, mapping_id: str, client_id: str | None,
+                   name: str, capture_method: str, jobiqo_org_id: int | None) -> None:
+    """Change a mapping row, including moving it to another client. Pending rows use activate_mapping."""
+    body = _exists("client_mapping", "mapping_id = @m_mapping_id AND status != 'retired'",
+                   "That mapping row no longer exists.") \
+        + _fail("@m_jobiqo_org_id IS NOT NULL AND EXISTS (SELECT 1 FROM `{ds}.client_mapping`"
+                " WHERE mapping_id = @m_mapping_id AND status = 'pending')",
+                "Use the Pending page to set up a pending row.") \
+        + _fail("@m_jobiqo_org_id IS NULL AND EXISTS (SELECT 1 FROM `{ds}.client_mapping`"
+                " WHERE mapping_id = @m_mapping_id AND status = 'active')",
+                "An active row must point to a client.") \
+        + MAPPING_CHECKS + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_mapping', mapping_id, 'edit', TO_JSON(t),
+  TO_JSON(STRUCT(@m_client_id AS client_id, @m_name AS client_org_name, @m_capture_method AS capture_method,
+                 @m_jobiqo_org_id AS jobiqo_org_id))
+FROM `{ds}.client_mapping` AS t WHERE mapping_id = @m_mapping_id;
+UPDATE `{ds}.client_mapping`
+SET client_id = @m_client_id, client_key = @m_client_key, client_org_name = @m_name, name_key = @m_name_key,
+    capture_method = @m_capture_method, jobiqo_org_id = @m_jobiqo_org_id,
+    updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE mapping_id = @m_mapping_id;
+"""
+    params = _common(user) + _mapping_params(mapping_id, client_id, name, capture_method, jobiqo_org_id)
+    _save(cl, dataset, body, params)
+
+
+def retire_mapping(cl: bigquery.Client, dataset: str, user: str, mapping_id: str) -> None:
+    body = _exists("client_mapping", "mapping_id = @m_mapping_id AND status != 'retired'",
+                   "That mapping row no longer exists.") + LOG + """SELECT CURRENT_TIMESTAMP(), @user,
+  'client_mapping', mapping_id, 'retire', TO_JSON(t), TO_JSON(STRUCT('retired' AS status))
+FROM `{ds}.client_mapping` AS t WHERE mapping_id = @m_mapping_id;
+UPDATE `{ds}.client_mapping` SET status = 'retired', updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE mapping_id = @m_mapping_id;
+"""
+    _save(cl, dataset, body, _common(user) + [S("m_mapping_id", mapping_id)])
+
+
+def add_capture_method(cl: bigquery.Client, dataset: str, user: str, name: str, key_type: str) -> None:
+    """Add a capture method to the list. key_type is one of config.KEY_TYPES."""
+    if key_type not in config.KEY_TYPES:
+        raise ValueError(key_type)
+    body = _fail("@v = ''", "Enter a name.") + _fail(
+        "EXISTS (SELECT 1 FROM `{ds}.capture_methods` WHERE LOWER(capture_method) = LOWER(@v))",
+        "That capture method is already on the list.") + """
+INSERT INTO `{ds}.capture_methods` (capture_method, key_type, added_at, added_by)
+VALUES (@v, @key_type, CURRENT_TIMESTAMP(), @user);
+""" + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'capture_methods', @v, 'add', NULL,
+  TO_JSON(STRUCT(@v AS capture_method, @key_type AS key_type)));
+"""
+    _save(cl, dataset, body, _common(user) + [S("v", " ".join(name.split())), S("key_type", key_type)])
+
+
+def add_output_feed(cl: bigquery.Client, dataset: str, user: str, name: str) -> None:
+    """Add an output feed to the list."""
+    body = _fail("@v = ''", "Enter a name.") + _fail(
+        "EXISTS (SELECT 1 FROM `{ds}.output_feeds` WHERE LOWER(output_feed) = LOWER(@v))",
+        "That output feed is already on the list.") + """
+INSERT INTO `{ds}.output_feeds` (output_feed, added_at, added_by) VALUES (@v, CURRENT_TIMESTAMP(), @user);
+""" + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'output_feeds', @v, 'add', NULL, TO_JSON(STRUCT(@v AS output_feed)));
+"""
+    _save(cl, dataset, body, _common(user) + [S("v", " ".join(name.split()))])

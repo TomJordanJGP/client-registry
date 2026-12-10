@@ -66,3 +66,50 @@ def test_mapping_key_rules(bqds):
     with pytest.raises(RuleError, match="capture method from the list"):
         writes.add_mapping(cl, ds, "t", "90071", "Keys Council", "Carrier pigeon", 9007)
     writes.add_mapping(cl, ds, "t", None, "Keys Council careers page", "Individual scrape", 9007)  # no key
+
+
+def test_move_a_mapping_row_to_another_client(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9101, "Old Centre", "jobsgopublic", None,
+                      mapping=NewMapping("91001", "Old Centre", "Ats client"))
+    writes.add_client(cl, ds, "t", 9102, "New Charity", "jobsgopublic", None)
+    mid = rows(cl, ds, "client_mapping", "client_id = '91001'").iloc[0]["mapping_id"]
+    writes.update_mapping(cl, ds, "t", mid, "91001", "Old Centre", "Ats client", 9102)
+    assert rows(cl, ds, "client_mapping", f"mapping_id = '{mid}'").iloc[0]["jobiqo_org_id"] == 9102
+    with pytest.raises(RuleError, match="Move or retire"):
+        writes.set_client_status(cl, ds, "t", 9102, "retired")        # still has an active row
+    writes.set_client_status(cl, ds, "t", 9101, "retired")            # nothing points here any more
+    assert rows(cl, ds, "client_list", "jobiqo_org_id = 9101").iloc[0]["status"] == "retired"
+
+
+def test_rename_client_and_retire_mapping(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9201, "Rename Me", "jobsgopublic", None,
+                      mapping=NewMapping("92001", "Rename Me", "Ats client"))
+    writes.update_client(cl, ds, "t", 9201, "Renamed Council", "jobsgopublic,lgjobs", "JGP ATS Organic Feed")
+    row = rows(cl, ds, "client_list", "jobiqo_org_id = 9201").iloc[0]
+    assert row["jobiqo_org_name"] == "Renamed Council" and row["output_feed"] == "JGP ATS Organic Feed"
+    mid = rows(cl, ds, "client_mapping", "client_id = '92001'").iloc[0]["mapping_id"]
+    writes.retire_mapping(cl, ds, "t", mid)
+    writes.add_mapping(cl, ds, "t", "92001", "Reused Account", "Ats client", 9201)   # retired IDs are free
+    log = rows(cl, ds, "change_log", f"row_key = '{mid}' AND action = 'retire'")
+    assert len(log) == 1 and pd.notna(log.iloc[0]["before"])
+
+
+def test_pending_row_cannot_be_given_a_client_by_editing(bqds):
+    cl, ds = bqds
+    mid = writes.add_mapping(cl, ds, "t", "Edit Pending", "Edit Pending", "MyJobsScotland", None)
+    with pytest.raises(RuleError, match="Pending"):
+        writes.update_mapping(cl, ds, "t", mid, "Edit Pending", "Edit Pending", "MyJobsScotland", 9201)
+
+
+def test_lists_grow_without_duplicates(bqds):
+    cl, ds = bqds
+    writes.add_capture_method(cl, ds, "t", "Test  api", "id")
+    with pytest.raises(RuleError, match="already on the list"):
+        writes.add_capture_method(cl, ds, "t", " test API ", "id")
+    writes.add_output_feed(cl, ds, "t", "JGP Test Feed")
+    with pytest.raises(RuleError, match="already on the list"):
+        writes.add_output_feed(cl, ds, "t", "jgp test feed")
+    writes.add_client(cl, ds, "t", 9301, "Listed Council", "lgjobs", "JGP Test Feed",
+                      mapping=NewMapping("93001", "Listed Council", "Test api"))
