@@ -4,7 +4,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from registry import bq, config
+from registry import bq, config, duplicates
 
 # Readable column headings, shared by every page that shows registry data.
 LABELS = {
@@ -60,6 +60,12 @@ def history(table_name: str, row_key: str, limit: int = 5) -> pd.DataFrame:
         FROM `{config.ds(dataset())}.change_log`
         WHERE table_name = @t AND row_key = @k
         ORDER BY changed_at DESC LIMIT {int(limit)}""", [bq.S("t", table_name), bq.S("k", row_key)])
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def possible_duplicates() -> pd.DataFrame:
+    """Pairs of active clients that may be one organisation, less those marked as different."""
+    return duplicates.find(table("client_list"), table("client_details"), table("not_duplicates"))
 
 
 def methods() -> dict[str, str]:

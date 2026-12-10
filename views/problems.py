@@ -1,9 +1,13 @@
-"""Problems page (everyone): rows that break a registry rule, from the problems view, grouped by rule."""
+"""Problems page (everyone): rows that break a registry rule, grouped by rule, then clients that may be
+duplicates. Editors can mark a pair as different organisations."""
 from __future__ import annotations
+
+import re
 
 import pandas as pd
 import streamlit as st
 
+from registry import writes
 from views import data
 
 WHERE = {"client_list": "Client list", "client_mapping": "Client mapping", "client_details": "Client details"}
@@ -11,23 +15,30 @@ CLIENT_TABLES = ("client_list", "client_details")
 
 
 def count() -> int:
-    return len(data.table("problems"))
+    return len(data.table("problems")) + len(data.possible_duplicates())
 
 
 def page() -> None:
-    df = data.table("problems")
     st.title("Problems")
+    rules, pairs = data.table("problems"), data.possible_duplicates()
+    if rules.empty and pairs.empty:
+        st.success("No problems: every row follows the registry's rules and no clients look like duplicates.")
+        return
+    _rule_problems(rules)
+    st.divider()
+    _possible_duplicates(pairs)
+
+
+def _rule_problems(df: pd.DataFrame) -> None:
     if df.empty:
-        st.success("No problems: every row follows the registry's rules.")
+        st.success("Every row follows the registry's rules.")
         return
     st.caption(f"{len(df):,} rows break a registry rule. Editors fix them on the Edit page; "
                "a row leaves this list as soon as it is fixed.")
     st.download_button("Download CSV", df.to_csv(index=False).encode(), "registry_problems.csv", "text/csv")
-
-    groups = df.groupby(["rule", "problem"], sort=True)
-    for (rule, problem), rows in groups:
+    for (rule, problem), rows in df.groupby(["rule", "problem"], sort=True):
         with st.expander(f"Rule {rule} · {problem} · {len(rows):,}"):
-            st.dataframe(_display(rows), hide_index=True, use_container_width=True,
+            st.dataframe(_display(rows), hide_index=True, width="stretch",
                          height=min(400, 38 + 35 * len(rows)))
 
 
@@ -39,3 +50,38 @@ def _display(rows: pd.DataFrame) -> pd.DataFrame:
         "Jobiqo ID": rows["row_key"].where(rows["table_name"].isin(CLIENT_TABLES)),
         "Detail": rows["detail"],
     })
+
+
+def _possible_duplicates(pairs: pd.DataFrame) -> None:
+    st.subheader(f"Possible duplicates ({len(pairs):,})" if len(pairs) else "Possible duplicates")
+    if pairs.empty:
+        st.success("No clients look like duplicates.")
+        return
+    st.caption("Pairs of active clients that may be one organisation entered twice: near-identical names, "
+               "or the same HQ website and postcode. If they are one organisation, move the mapping rows "
+               "to the client to keep and retire the other on the Edit page. If they are different, an "
+               "editor marks them Not a duplicate and they leave this list for good.")
+    editor = data.is_editor()
+    widths = [3, 3, 2.6, 1.6] if editor else [3, 3, 3]
+    head = st.columns(widths)
+    for col, label in zip(head, ("Client", "Possible duplicate", "Why")):
+        col.markdown(f"**{label}**")
+    for pair in pairs.itertuples(index=False):
+        cols = st.columns(widths, vertical_alignment="center")
+        cols[0].markdown(_client(pair.jobiqo_org_id_a, pair.name_a))
+        cols[1].markdown(_client(pair.jobiqo_org_id_b, pair.name_b))
+        cols[2].markdown(_md(pair.reason))
+        a, b = int(pair.jobiqo_org_id_a), int(pair.jobiqo_org_id_b)
+        if editor and cols[3].button("Not a duplicate", key=f"not_duplicate_{a}_{b}"):
+            data.save(lambda: writes.mark_not_duplicate(data.client(), data.dataset(), data.user(), a, b),
+                      f"Marked {a} and {b} as different organisations.")
+
+
+def _client(jobiqo_org_id: int, name: str) -> str:
+    """'1234 · Example Council', the ID opening the organisation in Jobiqo."""
+    return f"[{int(jobiqo_org_id)}]({data.jobiqo_url(jobiqo_org_id)}) · {_md(name)}"
+
+
+def _md(text: str) -> str:
+    """Text shown as itself in markdown (names can hold characters markdown reads as formatting)."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|>~$<])", r"\\\1", str(text))

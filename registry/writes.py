@@ -266,3 +266,21 @@ INSERT INTO `{ds}.output_feeds` (output_feed, added_at, added_by) VALUES (@v, CU
 """ + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'output_feeds', @v, 'add', NULL, TO_JSON(STRUCT(@v AS output_feed)));
 """
     _save(cl, dataset, body, _common(user) + [S("v", " ".join(name.split()))])
+
+
+def mark_not_duplicate(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id_a: int,
+                       jobiqo_org_id_b: int) -> None:
+    """Record that two clients are different organisations, so they stop showing as possible duplicates."""
+    a, b = sorted((int(jobiqo_org_id_a), int(jobiqo_org_id_b)))
+    if a == b:
+        raise ValueError("a client cannot be a duplicate of itself")
+    body = _fail("(SELECT COUNT(*) FROM `{ds}.client_list` WHERE jobiqo_org_id IN (@a, @b)) < 2",
+                 "One of these clients is no longer in the client list.") + _fail(
+        "EXISTS (SELECT 1 FROM `{ds}.not_duplicates` WHERE jobiqo_org_id_a = @a AND jobiqo_org_id_b = @b)",
+        "These clients are already marked as not duplicates.") + """
+INSERT INTO `{ds}.not_duplicates` (jobiqo_org_id_a, jobiqo_org_id_b, marked_at, marked_by)
+VALUES (@a, @b, CURRENT_TIMESTAMP(), @user);
+""" + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'not_duplicates', CONCAT(CAST(@a AS STRING), '-', CAST(@b AS STRING)),
+  'add', NULL, TO_JSON(STRUCT(@a AS jobiqo_org_id_a, @b AS jobiqo_org_id_b)));
+"""
+    _save(cl, dataset, body, _common(user) + [I("a", a), I("b", b)])

@@ -46,6 +46,13 @@ STARTING_OUTPUT_FEEDS = (
 SIMILAR_SHOW = 80     # similar names at or above this score are shown
 SIMILAR_CONFIRM = 92  # at or above this the user must confirm it is a different organisation
 
+# Possible duplicates on the Problems page. Measured on the first load (10 Dec 2026): below 95 nearly
+# every pair is two different organisations (a town and a longer town name, North / South of a county).
+DUPLICATE_NAME_SCORE = 95
+DUPLICATE_FILLER_WORDS = ("the", "ltd", "limited", "plc")
+# Websites many different organisations share, so a shared one says nothing on its own.
+SHARED_WEBSITES = ("gov.uk",)
+
 
 def dataset() -> str:
     """The dataset this process works on. The live app sets REGISTRY_DATASET=client_registry."""

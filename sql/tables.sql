@@ -60,6 +60,15 @@ CREATE TABLE IF NOT EXISTS `{ds}.output_feeds` (
   added_by    STRING    NOT NULL
 );
 
+-- Pairs of clients an editor has checked and marked as different organisations, so the Problems
+-- page stops showing them as possible duplicates. The smaller Jobiqo ID is always jobiqo_org_id_a.
+CREATE TABLE IF NOT EXISTS `{ds}.not_duplicates` (
+  jobiqo_org_id_a INT64     NOT NULL,
+  jobiqo_org_id_b INT64     NOT NULL,
+  marked_at       TIMESTAMP NOT NULL,
+  marked_by       STRING    NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS `{ds}.change_log` (
   changed_at TIMESTAMP NOT NULL,
   changed_by STRING    NOT NULL,
