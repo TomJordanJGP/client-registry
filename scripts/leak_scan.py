@@ -1,7 +1,8 @@
 """Check that nothing private is in any commit before the repo is pushed (the repo is public).
 
-Scans every line ever added in the history, the commit messages, and every author and committer email
-(git publishes those with each commit). Exit 1 lists what it found.
+Scans every line ever added in the history, plus the commit messages. Author and committer emails are not
+checked: Tom decided (10 Dec 2026) that his work email may show as the commit author. Exit 1 lists what it
+found.
 Usage: venv/bin/python scripts/leak_scan.py
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ PATTERNS = {
     "Jobiqo address (belongs in the app's secrets)": re.compile(r"jobiqo\.com", re.IGNORECASE),
     "private key": re.compile(r"PRIVATE KEY|private_key_id"),
 }
+SELF = "scripts/leak_scan.py"
 ALLOWED = ("noreply@anthropic.com", "@example.com", "@example.org", "@test", "@users.noreply.github.com")
 
 
@@ -24,21 +26,16 @@ def _git(*args: str) -> str:
 
 
 def lines() -> list[str]:
-    """Added lines and commit messages from every commit (diff context and removed lines left out)."""
-    log = _git("log", "--all", "-p", "--format=%B")
-    kept = [line for line in log.splitlines() if not line.startswith(("---", "+++", "-", " ", "@@", "diff ",
-                                                                       "index "))]
-    return [line[1:] if line.startswith("+") else line for line in kept]   # '+@decorator' is not an email
-
-
-def identities() -> list[str]:
-    """The author and committer of every commit, as 'Name <email>'."""
-    return _git("log", "--all", "--format=%an <%ae>%n%cn <%ce>").splitlines()
+    """Every commit message, and every line ever added (this scanner's own patterns left out)."""
+    messages = _git("log", "--all", "--format=%B").splitlines()
+    diffs = _git("log", "--all", "-p", "--format=", "--", ".", f":(exclude){SELF}").splitlines()
+    added = [line[1:] for line in diffs if line.startswith("+") and not line.startswith("+++")]
+    return messages + added
 
 
 def main() -> int:
     found = []
-    for line in lines() + identities():
+    for line in lines():
         clean = line
         for allowed in ALLOWED:
             clean = re.sub(rf"[\w.+-]*{re.escape(allowed)}\b", "", clean, flags=re.IGNORECASE)
