@@ -11,7 +11,8 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - Design: `internal/plans/2026-12-10-client-registry-design.md`
 - Build plan: `internal/plans/2026-12-10-client-registry-plan.md`
 - Checklist: `tasks/todo.md` (tick tasks off as they are done)
-- **Status (2026-12-10):** design and plan approved by Tom; build not started.
+- **Status (2026-12-10):** Tasks 1–9 built and committed; Task 10 dev dry run loaded into
+  `client_registry_dev`, waiting for Tom's review of `internal/first_load/report.txt` before Task 11.
 
 ## Where it lives
 
