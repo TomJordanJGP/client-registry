@@ -19,8 +19,9 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   status_since, loaded by `scripts/load_statuses.py` from Tom's reviewed list (1,054 active, 1,516 dormant,
   49 merged, 58 dissolved, 6 still posting; live = dev row for row). People set statuses; the registry holds
   no job data. Parked: a daily refresh from JPD, the feed monitor reading statuses, bulk upload.
-- **HQ addresses (14 Dec):** `scripts/load_hq.py` filled 47 more from the HQ sheet (1,069 clients with an address;
-  942 of 1,056 active). 114 active clients still have none.
+- **HQ addresses (14 Dec):** `scripts/load_hq.py` filled 47 from the HQ sheet, then 111 found by web research
+  (internal/hq/research/): 1,180 clients with an address, 1,052 of 1,056 active. Still missing: 4106, 5694, 5707
+  (name too ambiguous) and 4612 (city only, no postcode).
 
 ## Where it lives
 
