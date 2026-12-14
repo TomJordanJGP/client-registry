@@ -74,6 +74,9 @@ def dataset() -> str:
     """The dataset this process works on. The live app sets REGISTRY_DATASET=client_registry."""
     return os.environ.get("REGISTRY_DATASET", DEV_DATASET)
 
+# A client's HQ address, held in client_details.
+HQ_FIELDS = ("hq_street", "hq_city", "hq_county", "hq_postcode", "hq_region", "hq_country", "hq_website")
+
 
 def ds(dataset_name: str) -> str:
     """Fully qualified dataset for SQL: project.dataset."""

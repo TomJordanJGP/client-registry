@@ -339,3 +339,41 @@ FROM `{ds}.not_duplicates` AS t WHERE jobiqo_org_id_a = @a AND jobiqo_org_id_b =
 DELETE FROM `{ds}.not_duplicates` WHERE jobiqo_org_id_a = @a AND jobiqo_org_id_b = @b;
 """
     _save(cl, dataset, body, _common(user) + [I("a", a), I("b", b)])
+
+
+# The addresses being saved, one row per client: parallel arrays, blank = NULL (array parameters can't hold NULLs).
+HQ_ROWS = ("(SELECT i AS jobiqo_org_id, "
+           + ", ".join(f"NULLIF(@h_{f}[OFFSET(o)], '') AS {f}" for f in config.HQ_FIELDS)
+           + " FROM UNNEST(@h_ids) AS i WITH OFFSET o)")
+_HQ_OF = lambda alias: "TO_JSON_STRING(STRUCT(" + ", ".join(f"{alias}.{f}" for f in config.HQ_FIELDS) + "))"  # noqa: E731
+
+
+def set_hq_addresses(cl: bigquery.Client, dataset: str, user: str,
+                     addresses: dict[int, dict[str, str | None]]) -> None:
+    """Set many clients' HQ addresses in one transaction. Each address replaces all seven HQ fields (a field
+    left out or blank becomes NULL). Clients with no client_details row get one. Only real changes are logged."""
+    unknown = sorted({k for a in addresses.values() for k in a} - set(config.HQ_FIELDS))
+    if unknown:
+        raise ValueError(f"not an HQ field: {unknown}")
+    if not addresses:
+        return
+    changed = f"(t.jobiqo_org_id IS NULL OR {_HQ_OF('t')} != {_HQ_OF('n')})"
+    body = _fail("EXISTS (SELECT 1 FROM UNNEST(@h_ids) AS i WHERE i NOT IN"
+                 " (SELECT jobiqo_org_id FROM `{ds}.client_list`))",
+                 "Some of these Jobiqo IDs are not in the client list.") + LOG + f"""SELECT CURRENT_TIMESTAMP(), @user,
+  'client_details', CAST(n.jobiqo_org_id AS STRING), 'hq', TO_JSON(t),
+  TO_JSON(STRUCT({", ".join(f"n.{f} AS {f}" for f in config.HQ_FIELDS)}))
+FROM {HQ_ROWS} AS n LEFT JOIN `{{ds}}.client_details` AS t ON t.jobiqo_org_id = n.jobiqo_org_id
+WHERE {changed};
+UPDATE `{{ds}}.client_details` AS t
+SET {", ".join(f"{f} = n.{f}" for f in config.HQ_FIELDS)}, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+FROM {HQ_ROWS} AS n
+WHERE n.jobiqo_org_id = t.jobiqo_org_id AND {changed};
+INSERT INTO `{{ds}}.client_details` (jobiqo_org_id, {", ".join(config.HQ_FIELDS)}, updated_at, updated_by)
+SELECT n.*, CURRENT_TIMESTAMP(), @user FROM {HQ_ROWS} AS n
+WHERE n.jobiqo_org_id NOT IN (SELECT jobiqo_org_id FROM `{{ds}}.client_details`);
+"""
+    ids = list(addresses)
+    params = [IA("h_ids", ids)] + [A(f"h_{f}", [(addresses[i].get(f) or "").strip() for i in ids])
+                                   for f in config.HQ_FIELDS]
+    _save(cl, dataset, body, _common(user) + params)

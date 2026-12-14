@@ -19,6 +19,8 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   status_since, loaded by `scripts/load_statuses.py` from Tom's reviewed list (1,054 active, 1,516 dormant,
   49 merged, 58 dissolved, 6 still posting; live = dev row for row). People set statuses; the registry holds
   no job data. Parked: a daily refresh from JPD, the feed monitor reading statuses, bulk upload.
+- **HQ addresses (14 Dec):** `scripts/load_hq.py` filled 47 more from the HQ sheet (1,069 clients with an address;
+  942 of 1,056 active). 114 active clients still have none.
 
 ## Where it lives
 
@@ -40,6 +42,7 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   No hand edits in the console, no other scripts writing to them.
 - User values reach SQL only as query parameters. Table names come from code.
 - Dev first. Only `scripts/first_load.py --live` (into empty tables), `scripts/load_statuses.py --live` (a
-  status list Tom reviewed, after he approved the same load on dev) and the deployed app touch live.
+  status list Tom reviewed, after he approved the same load on dev), `scripts/load_hq.py --live` (HQ addresses
+  from the HQ sheet saved as CSV; fills clients with no address only) and the deployed app touch live.
 - The registry never calls Jobiqo. Jobiqo links open in the user's own browser.
 - Design this project on its own terms: don't plan around other projects until Tom raises them.

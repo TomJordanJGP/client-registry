@@ -197,3 +197,28 @@ def test_simultaneous_saves_of_the_same_client_leave_one_row(bqds):
         results = list(pool.map(save, range(3)))
     assert results.count("saved") == 1, results
     assert len(rows(cl, ds, "client_list", "jobiqo_org_id = 9401")) == 1
+
+
+def test_set_hq_addresses_inserts_updates_and_logs_only_changes(bqds):
+    cl, ds = bqds
+    for i in (9131, 9132):
+        writes.add_client(cl, ds, "t", i, f"HQ Body {i}", "jobsgopublic", None)   # new clients have no details row
+    first = {9131: {"hq_street": "1 High Street", "hq_city": "Testtown", "hq_postcode": "TT1 1AA"},
+             9132: {"hq_city": "Othertown", "hq_website": " "}}
+    writes.set_hq_addresses(cl, ds, "hq", first)
+    got = rows(cl, ds, "client_details", "jobiqo_org_id IN (9131, 9132)").set_index("jobiqo_org_id")
+    assert got.loc[9131, "hq_postcode"] == "TT1 1AA" and pd.isna(got.loc[9131, "hq_county"])
+    assert got.loc[9132, "hq_city"] == "Othertown" and pd.isna(got.loc[9132, "hq_website"])   # blank -> NULL
+    assert len(rows(cl, ds, "change_log", "changed_by = 'hq' AND action = 'hq'")) == 2
+
+    writes.set_hq_addresses(cl, ds, "hq2", {9131: first[9131], 9132: {"hq_city": "Newtown"}})
+    assert rows(cl, ds, "client_details", "jobiqo_org_id = 9132").iloc[0]["hq_city"] == "Newtown"
+    assert len(rows(cl, ds, "client_details", "jobiqo_org_id = 9132")) == 1                # updated, not added
+    log = rows(cl, ds, "change_log", "changed_by = 'hq2'")
+    assert list(log["row_key"]) == ["9132"] and pd.notna(log.iloc[0]["before"])           # 9131 unchanged
+
+    with pytest.raises(RuleError, match="not in the client list"):
+        writes.set_hq_addresses(cl, ds, "hq3", {9131: {"hq_city": "Elsewhere"}, 1: {"hq_city": "Nowhere"}})
+    assert rows(cl, ds, "client_details", "jobiqo_org_id = 9131").iloc[0]["hq_city"] == "Testtown"  # all or nothing
+    with pytest.raises(ValueError):
+        writes.set_hq_addresses(cl, ds, "hq3", {9131: {"address": "x"}})
