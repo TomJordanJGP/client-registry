@@ -58,6 +58,12 @@ def _insert_bad_rows(cl, ds):
     bq.run(cl, bq.render(
         "INSERT INTO `{ds}.client_details` (jobiqo_org_id, updated_at, updated_by) VALUES "
         "(99, CURRENT_TIMESTAMP(), 't'), (2, CURRENT_TIMESTAMP(), 't'), (2, CURRENT_TIMESTAMP(), 't')", ds))
+    bq.run(cl, bq.render(
+        "INSERT INTO `{ds}.client_details` (jobiqo_org_id, tier, paid_basis, paid_from, paid_until, updated_at,"
+        " updated_by) VALUES (3, 'paid', 'organisation', '2020-01-01', '2020-12-31', CURRENT_TIMESTAMP(), 't'),"
+        " (4, 'organic', NULL, '2099-06-01', '2099-01-01', CURRENT_TIMESTAMP(), 't'),"
+        " (5, 'gold', 'advert', NULL, NULL, CURRENT_TIMESTAMP(), 't'),"
+        " (8, 'paid', 'organisation', '2020-01-01', '2099-12-31', CURRENT_TIMESTAMP(), 't')", ds))
 
 
 def test_problems_view_reports_every_rule(bqds):
@@ -68,7 +74,7 @@ def test_problems_view_reports_every_rule(bqds):
     try:
         _insert_bad_rows(cl, ds)
         problems = bq.read(cl, f"SELECT * FROM `{config.ds(ds)}.problems`")
-        assert set(problems["rule"]) == set(range(1, 10))
+        assert set(problems["rule"]) == set(range(1, 11))
         by_problem = problems.groupby("problem").size().to_dict()
         assert by_problem["Points to a merged or dissolved client"] == 1
         assert by_problem["Points to a client that is missing"] == 1
@@ -78,6 +84,10 @@ def test_problems_view_reports_every_rule(bqds):
         assert by_problem["Client_ID should be blank: the source matches on the name"] == 1
         assert by_problem["Name appears more than once for sources matched on names"] == 1
         assert by_problem["Capture method missing or not on the list"] == 2
+        paid_ended = "Paid, but the contract has ended: renew the dates or set it to organic"
+        assert problems[problems["problem"] == paid_ended]["row_key"].tolist() == ["3"]   # not 8: still running
+        assert problems[problems["problem"] == "Paid from a date after paid until"]["row_key"].tolist() == ["4"]
+        assert problems[problems["problem"] == "Tier or paid basis not valid"]["row_key"].tolist() == ["5"]
     finally:
         cl.delete_dataset(config.ds(ds), delete_contents=True, not_found_ok=True)
 

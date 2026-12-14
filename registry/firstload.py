@@ -189,7 +189,6 @@ def build(book: dict[str, pd.DataFrame], hq: pd.DataFrame | None = None) -> Firs
         "ats_platform": _values(with_id["ATS_Platform"]),
         "careers_url": _values(with_id["Careers/Jobs_URL"]),
     })
-    details["paid_feed"] = pd.Series([pd.NA] * len(details), dtype="boolean")
     details = _add_hq(details, clients, hq, report)
 
     methods = mapping["capture_method"].fillna("(none)").value_counts().to_dict()

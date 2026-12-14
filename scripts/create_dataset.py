@@ -31,7 +31,8 @@ def build(cl: bigquery.Client, dataset: str) -> None:
     if views.exists():
         sql = views.read_text().replace("{new_review_days}", str(int(config.NEW_REVIEW_DAYS)))
         bq.run(cl, bq.render(sql, dataset, job_board_values=config.JOB_BOARD_VALUES,
-                             gone_statuses=config.GONE_STATUSES, client_statuses=config.CLIENT_STATUSES))
+                             gone_statuses=config.GONE_STATUSES, client_statuses=config.CLIENT_STATUSES,
+                             tiers=config.TIERS, paid_bases=config.PAID_BASES))
 
 
 if __name__ == "__main__":

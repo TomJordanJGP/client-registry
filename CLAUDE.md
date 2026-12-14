@@ -22,6 +22,12 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - **HQ addresses (14 Dec):** `scripts/load_hq.py` filled 47 from the HQ sheet, then 111 found by web research
   (internal/hq/research/): 1,180 clients with an address, 1,052 of 1,056 active. Still missing: 4106, 5694, 5707
   (name too ambiguous) and 4612 (city only, no postcode).
+- **Paid fields (14 Dec, DEV only):** Stevie's tier (paid/organic), paid_basis (organisation/advert), paid_from,
+  paid_until replace the never-filled paid_feed. `scripts/load_paid.py` loads the full list of paying clients
+  (internal/paid/: HubSpot closed-won deals Dec 2025-Dec 2026, dates estimated from deal names); everyone else
+  is organic. Problems rule 10 flags paid clients whose contract has ended. Dev: 98 paid, 2,585 organic.
+  Live needs `create_dataset.py --dataset client_registry` then `load_paid.py --live --apply`, BEFORE pushing
+  (the app's Paid columns need the new view).
 
 ## Where it lives
 
@@ -44,6 +50,8 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - User values reach SQL only as query parameters. Table names come from code.
 - Dev first. Only `scripts/first_load.py --live` (into empty tables), `scripts/load_statuses.py --live` (a
   status list Tom reviewed, after he approved the same load on dev), `scripts/load_hq.py --live` (HQ addresses
-  from the HQ sheet saved as CSV; fills clients with no address only) and the deployed app touch live.
+  from the HQ sheet saved as CSV; fills clients with no address only), `scripts/load_paid.py --live` (a paid
+  list Tom approved on dev), `scripts/create_dataset.py --dataset client_registry` (schema and views; safe to
+  rerun) and the deployed app touch live.
 - The registry never calls Jobiqo. Jobiqo links open in the user's own browser.
 - Design this project on its own terms: don't plan around other projects until Tom raises them.

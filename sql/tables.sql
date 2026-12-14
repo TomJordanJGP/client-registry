@@ -37,7 +37,10 @@ CREATE TABLE IF NOT EXISTS `{ds}.client_details` (
   council_tier    STRING,
   ats_platform    STRING,
   careers_url     STRING,
-  paid_feed       BOOL,
+  tier            STRING,   -- paid or organic (config.TIERS)
+  paid_basis      STRING,   -- organisation or advert (config.PAID_BASES)
+  paid_from       DATE,
+  paid_until      DATE,
   hq_street       STRING,
   hq_city         STRING,
   hq_county       STRING,
@@ -48,6 +51,10 @@ CREATE TABLE IF NOT EXISTS `{ds}.client_details` (
   updated_at      TIMESTAMP NOT NULL,
   updated_by      STRING    NOT NULL
 );
+-- Added 14 Dec 2026 to tables made before then: Stevie's paid fields replace paid_feed (never filled).
+ALTER TABLE `{ds}.client_details` DROP COLUMN IF EXISTS paid_feed;
+ALTER TABLE `{ds}.client_details` ADD COLUMN IF NOT EXISTS tier STRING, ADD COLUMN IF NOT EXISTS paid_basis STRING,
+  ADD COLUMN IF NOT EXISTS paid_from DATE, ADD COLUMN IF NOT EXISTS paid_until DATE;
 
 -- The two lists the editor can add to on the Lists page.
 CREATE TABLE IF NOT EXISTS `{ds}.capture_methods` (

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 
 import pandas as pd
 import pytest
@@ -222,3 +223,38 @@ def test_set_hq_addresses_inserts_updates_and_logs_only_changes(bqds):
     assert rows(cl, ds, "client_details", "jobiqo_org_id = 9131").iloc[0]["hq_city"] == "Testtown"  # all or nothing
     with pytest.raises(ValueError):
         writes.set_hq_addresses(cl, ds, "hq3", {9131: {"address": "x"}})
+
+
+def test_set_paid_sets_listed_clients_makes_the_rest_organic_and_logs_only_changes(bqds):
+    cl, ds = bqds
+    for i in (9141, 9142, 9143):
+        writes.add_client(cl, ds, "t", i, f"Paying Body {i}", "jobsgopublic", None)   # no details row yet
+    first = {9141: {"tier": "paid", "paid_basis": "organisation", "paid_from": date(2026, 1, 1),
+                    "paid_until": date(2099, 12, 31)},
+             9142: {"tier": "organic", "paid_basis": "advert", "paid_from": date(2025, 1, 1),
+                    "paid_until": date(2025, 6, 30)}}
+    writes.set_paid(cl, ds, "p1", first)
+    got = rows(cl, ds, "client_details", "jobiqo_org_id IN (9141, 9142, 9143)").set_index("jobiqo_org_id")
+    assert got.loc[9141, "tier"] == "paid" and got.loc[9141, "paid_until"] == date(2099, 12, 31)
+    assert got.loc[9142, "tier"] == "organic" and got.loc[9142, "paid_basis"] == "advert"
+    assert got.loc[9143, "tier"] == "organic" and pd.isna(got.loc[9143, "paid_basis"])   # not listed: organic
+    logged = set(rows(cl, ds, "change_log", "changed_by = 'p1' AND action = 'paid'")["row_key"])
+    assert {"9141", "9142", "9143"} <= logged
+
+    writes.set_paid(cl, ds, "p2", first)                                   # the same list again: no changes
+    assert rows(cl, ds, "change_log", "changed_by = 'p2'").empty
+
+    writes.set_paid(cl, ds, "p3", {9142: {"tier": "paid", "paid_basis": "organisation"}})
+    got = rows(cl, ds, "client_details", "jobiqo_org_id IN (9141, 9142)").set_index("jobiqo_org_id")
+    assert got.loc[9142, "tier"] == "paid" and pd.isna(got.loc[9142, "paid_from"])       # blank date -> NULL
+    assert got.loc[9141, "tier"] == "organic" and got.loc[9141, "paid_until"] == date(2099, 12, 31)  # history kept
+    assert set(rows(cl, ds, "change_log", "changed_by = 'p3'")["row_key"]) == {"9141", "9142"}
+    assert len(rows(cl, ds, "client_details", "jobiqo_org_id = 9142")) == 1                # updated, not added
+
+    with pytest.raises(RuleError, match="not in the client list"):
+        writes.set_paid(cl, ds, "p4", {9141: {"tier": "paid"}, 1: {"tier": "paid"}})
+    assert rows(cl, ds, "client_details", "jobiqo_org_id = 9141").iloc[0]["tier"] == "organic"   # all or nothing
+    for bad in ({"tier": "gold"}, {"tier": "paid", "paid_basis": "per job"}, {"tier": "paid", "note": "x"},
+                {"tier": "paid", "paid_from": date(2026, 2, 1), "paid_until": date(2026, 1, 1)}):
+        with pytest.raises(ValueError):
+            writes.set_paid(cl, ds, "p4", {9141: bad})

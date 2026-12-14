@@ -377,3 +377,52 @@ WHERE n.jobiqo_org_id NOT IN (SELECT jobiqo_org_id FROM `{{ds}}.client_details`)
     params = [IA("h_ids", ids)] + [A(f"h_{f}", [(addresses[i].get(f) or "").strip() for i in ids])
                                    for f in config.HQ_FIELDS]
     _save(cl, dataset, body, _common(user) + params)
+
+
+_PAID_OF = lambda alias: "TO_JSON_STRING(STRUCT(" + ", ".join(f"{alias}.{f}" for f in config.PAID_FIELDS) + "))"  # noqa: E731
+
+
+def set_paid(cl: bigquery.Client, dataset: str, user: str, paid: dict[int, dict]) -> None:
+    """Load the full list of clients' paid fields in one transaction: each listed client gets its tier, paid basis
+    and dates (a blank one becomes NULL); every client NOT listed becomes organic, keeping its last paid basis and
+    dates as history. Clients with no client_details row get one. Only real changes are logged."""
+    for jid, p in paid.items():
+        if set(p) - set(config.PAID_FIELDS) or p.get("tier") not in config.TIERS:
+            raise ValueError(f"{jid}: paid fields must be {config.PAID_FIELDS} with tier in {config.TIERS}")
+        if p.get("paid_basis") not in (None, *config.PAID_BASES):
+            raise ValueError(f"{jid}: paid basis must be one of {config.PAID_BASES}")
+        if p.get("paid_from") and p.get("paid_until") and p["paid_from"] > p["paid_until"]:
+            raise ValueError(f"{jid}: paid from is after paid until")
+    rows = ("(SELECT i AS jobiqo_org_id, @p_tier[OFFSET(o)] AS tier, NULLIF(@p_basis[OFFSET(o)], '') AS paid_basis,"
+            " CAST(NULLIF(@p_from[OFFSET(o)], '') AS DATE) AS paid_from,"
+            " CAST(NULLIF(@p_until[OFFSET(o)], '') AS DATE) AS paid_until FROM UNNEST(@p_ids) AS i WITH OFFSET o)")
+    keep = lambda f: f"IF(p.jobiqo_org_id IS NULL, d.{f}, p.{f}) AS {f}"  # noqa: E731
+    changed = f"(t.jobiqo_org_id IS NULL OR {_PAID_OF('t')} != {_PAID_OF('n')})"
+    fields = ", ".join(config.PAID_FIELDS)
+    body = _fail("EXISTS (SELECT 1 FROM UNNEST(@p_ids) AS i WHERE i NOT IN"
+                 " (SELECT jobiqo_org_id FROM `{ds}.client_list`))",
+                 "Some of these Jobiqo IDs are not in the client list.") + f"""
+CREATE TEMP TABLE paid_new AS
+SELECT c.jobiqo_org_id, IFNULL(p.tier, 'organic') AS tier, {keep('paid_basis')}, {keep('paid_from')},
+       {keep('paid_until')}
+FROM `{{ds}}.client_list` AS c
+LEFT JOIN {rows} AS p ON p.jobiqo_org_id = c.jobiqo_org_id
+LEFT JOIN `{{ds}}.client_details` AS d ON d.jobiqo_org_id = c.jobiqo_org_id;
+""" + LOG + f"""SELECT CURRENT_TIMESTAMP(), @user, 'client_details', CAST(n.jobiqo_org_id AS STRING), 'paid', TO_JSON(t),
+  TO_JSON(STRUCT({", ".join(f"n.{f} AS {f}" for f in config.PAID_FIELDS)}))
+FROM paid_new AS n LEFT JOIN `{{ds}}.client_details` AS t ON t.jobiqo_org_id = n.jobiqo_org_id
+WHERE {changed};
+UPDATE `{{ds}}.client_details` AS t
+SET {", ".join(f"{f} = n.{f}" for f in config.PAID_FIELDS)}, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+FROM paid_new AS n
+WHERE n.jobiqo_org_id = t.jobiqo_org_id AND {changed};
+INSERT INTO `{{ds}}.client_details` (jobiqo_org_id, {fields}, updated_at, updated_by)
+SELECT n.*, CURRENT_TIMESTAMP(), @user FROM paid_new AS n
+WHERE n.jobiqo_org_id NOT IN (SELECT jobiqo_org_id FROM `{{ds}}.client_details`);
+DROP TABLE paid_new;
+"""
+    ids = list(paid)
+    text = lambda f: [str(paid[i].get(f) or "") for i in ids]  # noqa: E731
+    _save(cl, dataset, body, _common(user) + [IA("p_ids", ids), A("p_tier", text("tier")),
+                                              A("p_basis", text("paid_basis")), A("p_from", text("paid_from")),
+                                              A("p_until", text("paid_until"))])

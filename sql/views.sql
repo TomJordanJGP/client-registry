@@ -3,7 +3,7 @@ SELECT
   c.jobiqo_org_id, c.jobiqo_org_name, c.job_boards, c.output_feed, c.status,
   COALESCE(c.status_since, c.created_at) AS status_since,
   d.government_code, d.client_type, d.nation, d.council_tier, d.ats_platform, d.careers_url,
-  d.paid_feed, d.hq_street, d.hq_city, d.hq_county, d.hq_postcode, d.hq_region, d.hq_country,
+  COALESCE(d.tier, 'organic') AS tier, d.paid_basis, d.paid_from, d.paid_until, d.hq_street, d.hq_city, d.hq_county, d.hq_postcode, d.hq_region, d.hq_country,
   d.hq_website,
   m.capture_methods, m.client_ids, m.mapping_rows
 FROM `{ds}.client_list` AS c
@@ -95,6 +95,11 @@ UNION ALL
 SELECT 7, 'Status not valid', 'client_mapping', mapping_id, status
 FROM m WHERE status NOT IN ('pending', 'active')
 UNION ALL
+SELECT 7, 'Tier or paid basis not valid', 'client_details', CAST(jobiqo_org_id AS STRING),
+       CONCAT(IFNULL(tier, '(blank)'), ' / ', IFNULL(paid_basis, '(blank)'))
+FROM `{ds}.client_details`
+WHERE IFNULL(tier, 'organic') NOT IN ({tiers}) OR IFNULL(paid_basis, 'organisation') NOT IN ({paid_bases})
+UNION ALL
 SELECT 8, 'Details for a client not in the client list', 'client_details',
        CAST(d.jobiqo_org_id AS STRING), ''
 FROM `{ds}.client_details` AS d LEFT JOIN c ON c.jobiqo_org_id = d.jobiqo_org_id
@@ -108,4 +113,15 @@ SELECT 9, 'Still New after {new_review_days} days: set it to Active or Dormant',
        CAST(jobiqo_org_id AS STRING),
        CONCAT(jobiqo_org_name, ': new since ', FORMAT_TIMESTAMP('%e %b %Y', COALESCE(status_since, created_at)))
 FROM c WHERE status = 'new'
-  AND COALESCE(status_since, created_at) < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {new_review_days} DAY);
+  AND COALESCE(status_since, created_at) < TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL {new_review_days} DAY)
+UNION ALL
+SELECT 10, 'Paid, but the contract has ended: renew the dates or set it to organic', 'client_details',
+       CAST(d.jobiqo_org_id AS STRING),
+       CONCAT(IFNULL(c.jobiqo_org_name, '?'), ': paid until ', FORMAT_DATE('%e %b %Y', d.paid_until))
+FROM `{ds}.client_details` AS d LEFT JOIN c ON c.jobiqo_org_id = d.jobiqo_org_id
+WHERE d.tier = 'paid' AND d.paid_until < CURRENT_DATE('Europe/London')
+UNION ALL
+SELECT 10, 'Paid from a date after paid until', 'client_details', CAST(d.jobiqo_org_id AS STRING),
+       CONCAT(IFNULL(c.jobiqo_org_name, '?'), ': ', CAST(d.paid_from AS STRING), ' to ', CAST(d.paid_until AS STRING))
+FROM `{ds}.client_details` AS d LEFT JOIN c ON c.jobiqo_org_id = d.jobiqo_org_id
+WHERE d.paid_from > d.paid_until;

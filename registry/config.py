@@ -74,6 +74,12 @@ def dataset() -> str:
     """The dataset this process works on. The live app sets REGISTRY_DATASET=client_registry."""
     return os.environ.get("REGISTRY_DATASET", DEV_DATASET)
 
+# Whether a client pays (Stevie's fields, held in client_details): its tier, what the payment covers, and the
+# contract dates. A client with no tier is organic.
+TIERS = ("paid", "organic")
+PAID_BASES = ("organisation", "advert")   # organisation: all its jobs are paid for; advert: it pays per advert
+PAID_FIELDS = ("tier", "paid_basis", "paid_from", "paid_until")
+
 # A client's HQ address, held in client_details.
 HQ_FIELDS = ("hq_street", "hq_city", "hq_county", "hq_postcode", "hq_region", "hq_country", "hq_website")
 

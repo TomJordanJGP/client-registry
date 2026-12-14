@@ -17,10 +17,10 @@ GROUPS = {
         for shape in PER
     },
     "Detail fields": {
-        shape: ["government_code", "client_type", "nation", "council_tier", "ats_platform", "careers_url",
-                "paid_feed"]
+        shape: ["government_code", "client_type", "nation", "council_tier", "ats_platform", "careers_url"]
         for shape in PER
     },
+    "Paid": {shape: list(config.PAID_FIELDS) for shape in PER},
     "HQ address": {
         shape: ["hq_street", "hq_city", "hq_county", "hq_postcode", "hq_region", "hq_country", "hq_website"]
         for shape in PER
