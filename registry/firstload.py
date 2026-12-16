@@ -184,7 +184,6 @@ def build(book: dict[str, pd.DataFrame], hq: pd.DataFrame | None = None) -> Firs
         "jobiqo_org_id": clients["jobiqo_org_id"],
         "government_code": _values(with_id["Government_Code"], _found),
         "client_type": _values(with_id["Client_type"]),
-        "nation": _values(with_id["Nation"]),
         "council_tier": _values(with_id["Council_Tier"]),
         "ats_platform": _values(with_id["ATS_Platform"]),
         "careers_url": _values(with_id["Careers/Jobs_URL"]),

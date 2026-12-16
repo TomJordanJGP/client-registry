@@ -33,7 +33,6 @@ CREATE TABLE IF NOT EXISTS `{ds}.client_details` (
   jobiqo_org_id   INT64     NOT NULL,
   government_code STRING,
   client_type     STRING,
-  nation          STRING,
   council_tier    STRING,
   ats_platform    STRING,
   careers_url     STRING,
@@ -55,6 +54,8 @@ CREATE TABLE IF NOT EXISTS `{ds}.client_details` (
 ALTER TABLE `{ds}.client_details` DROP COLUMN IF EXISTS paid_feed;
 ALTER TABLE `{ds}.client_details` ADD COLUMN IF NOT EXISTS tier STRING, ADD COLUMN IF NOT EXISTS paid_basis STRING,
   ADD COLUMN IF NOT EXISTS paid_from DATE, ADD COLUMN IF NOT EXISTS paid_until DATE;
+-- Dropped 16 Dec 2026: hq_country holds the UK nation now (scripts/tidy_details.py copied nation across first).
+ALTER TABLE `{ds}.client_details` DROP COLUMN IF EXISTS nation;
 
 -- The two lists the editor can add to on the Lists page.
 CREATE TABLE IF NOT EXISTS `{ds}.capture_methods` (
