@@ -29,6 +29,13 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   Live needs `create_dataset.py --dataset client_registry` then `load_paid.py --live --apply`, BEFORE pushing
   (the app's Paid columns need the new view).
 
+- **Every field editable (16 Dec, DEV only):** Edit → Client is one form for every client and detail field, plus
+  status with what a merged client became (`client_successors`), Move all / Retire all, and Change Jobiqo ID. ATS
+  platforms and client types are lists Tom grows on Lists (`list_values`); council tier, HQ region and HQ country are
+  fixed in config. `nation` is retired: `hq_country` holds the UK nation. Problems rules 11-13. Dev tidied by
+  `scripts/tidy_details.py`. Live needs, in order: create_dataset (live), load_paid --live (if approved), tidy
+  --live --apply, drop `nation`, then push.
+
 ## Where it lives
 
 - GCP project `site-monitoring-421401`, location EU.
@@ -51,7 +58,8 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - Dev first. Only `scripts/first_load.py --live` (into empty tables), `scripts/load_statuses.py --live` (a
   status list Tom reviewed, after he approved the same load on dev), `scripts/load_hq.py --live` (HQ addresses
   from the HQ sheet saved as CSV; fills clients with no address only), `scripts/load_paid.py --live` (a paid
-  list Tom approved on dev), `scripts/create_dataset.py --dataset client_registry` (schema and views; safe to
-  rerun) and the deployed app touch live.
+  list Tom approved on dev), `scripts/tidy_details.py --live` (the details tidy, after Tom approved its report),
+  `scripts/create_dataset.py --dataset client_registry` (schema and views; safe to rerun) and the deployed app
+  touch live.
 - The registry never calls Jobiqo. Jobiqo links open in the user's own browser.
 - Design this project on its own terms: don't plan around other projects until Tom raises them.
