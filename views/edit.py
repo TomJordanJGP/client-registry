@@ -61,7 +61,6 @@ def edit_client() -> None:
                                              help="Where this client's vacancies are meant to go.")
 
     before = {f: _value(stored, f) for f in config.DETAIL_FIELDS}
-    before["tier"] = before["tier"] or "organic"            # no tier means organic (as the views show it)
     after = details_form(before, k)
 
     job_boards = ",".join(b for b in config.JOB_BOARDS if b in boards)
@@ -123,8 +122,9 @@ def details_form(before: dict, k: str) -> dict:
     st.subheader("Paid")
     a, b, c, d = st.columns(4)
     with a:
-        after["tier"] = st.selectbox("Tier", config.TIERS, index=config.TIERS.index(before["tier"] or "organic"),
-                                     key=k + "tier", help="Decides the feed post-processing for its jobs.")
+        after["tier"] = form_parts.list_choice("Tier", config.TIERS, before["tier"], k + "tier",
+                                               help="Decides the feed post-processing for its jobs. "
+                                                    "Blank: not set yet.")
     with b:
         after["paid_basis"] = form_parts.list_choice(
             "Paid basis", config.PAID_BASES, before["paid_basis"], k + "basis",

@@ -29,7 +29,7 @@ OLD_OUTPUT_FEEDS = {
 }
 # Capture methods whose rows are matched on the employer's name (None: method not known yet, also by name).
 NAME_MATCHED = {m for m, t in config.STARTING_CAPTURE_METHODS.items() if t == "name"} | {None}
-ATS_DEFAULT = "Ats client"   # the old workbook can't say which ATS route a row uses; Tom refines in the app
+ATS_DEFAULT = "ATS"   # the old workbook can't say which ATS route a row uses; Tom refines in the app
 
 
 @dataclass
@@ -73,7 +73,7 @@ def scrape_method(old_method: str | None) -> str | None:
     """The new capture method for a client the old list marks as scraped, else None."""
     old = (old_method or "").lower()
     if "n8n" in old:
-        return "N8N"
+        return "ATS (via n8n)"
     if "scrape" in old:
         return "Individual scrape"
     return None
@@ -133,7 +133,7 @@ def build(book: dict[str, pd.DataFrame], hq: pd.DataFrame | None = None) -> Firs
         elif scrape_method(old):
             row = (None, scrape_method(old))                     # scrapes have no key
         elif "tribepad" in (old or "").lower():
-            row = (None, "All tribepad feed")
+            row = (None, "Tribepad feed")
         elif old == "Civil Service":
             row = (None, "Civil service scrape")
             report.append(f"Civil Service row with no code (Problems: Client_ID missing): {name} -> {jid}")

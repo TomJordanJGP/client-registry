@@ -48,7 +48,7 @@ Every field, what it is for, and where its value comes from. Editors change all 
 
 | Field | What it is for | Value |
 |---|---|---|
-| Tier | Decides the feed post-processing for its jobs | paid or organic (blank means organic) |
+| Tier | Decides the feed post-processing for its jobs | paid or organic; blank means not set yet |
 | Paid basis | Whether it paid for all its jobs, or per advert | organisation or advert |
 | Paid from, Paid until | The contract dates. Problems lists a paid client whose contract has ended | Dates |
 
@@ -67,7 +67,7 @@ Every field, what it is for, and where its value comes from. Editors change all 
 |---|---|---|
 | Client_ID | What the source sends to identify the employer: an ATS account or a Civil Service code | See Client_ID below |
 | Name the source uses | The employer's name as the source sends it. Name-matched sources route on it | Text |
-| Capture method | How we get these jobs: ATS, Civil Service, scrape, N8N, MyJobsScotland… | From the capture methods list (Lists) |
+| Capture method | Where the jobs come from: an ATS (directly, via API, via a feed or via n8n), Civil Service Jobs, a scrape, the Tribepad feed, MyJobsScotland | From the capture methods list (Lists) |
 | Client | The client these jobs go to. Blank while the employer is pending | A client |
 | Mapping status | Active, pending (not set up yet) or retired (no longer used) | Set by the pages |
 
@@ -83,9 +83,9 @@ What goes in **Client_ID** depends on the capture method:
 
 | Capture method matches on | Client_ID | Examples |
 |---|---|---|
-| The source's own ID | **Required**: the ATS account or Civil Service code | API into ats, Feed into ats, Ats client, Civil service scrape |
+| The source's own ID | **Required**: the ATS account or Civil Service code | ATS, ATS (via API), ATS (via feed), ATS (via n8n), Civil service scrape |
 | The employer's name | **Blank**: the source only sends a name, so the name must be unique among these rows | MyJobsScotland, Tribepad |
-| Either | **Optional**: the scraper sets the Jobiqo ID itself, or an ATS account if it posts through one | Individual scrape, N8N |
+| Either | **Optional**: the scraper sets the Jobiqo ID itself, or an ATS account if it posts through one | Individual scrape |
 
 The forms show the right box for the method you choose, so you don't need to remember this.
 """

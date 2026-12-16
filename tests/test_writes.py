@@ -17,7 +17,7 @@ def rows(cl, ds, table, where="TRUE"):
 def test_add_client_with_mapping_writes_both_and_logs(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "tom@test", 9001, "Test Borough Council", "jobsgopublic,lgjobs", "JGP ATS",
-                      mapping=NewMapping("90001", "Test Borough Council", "Ats client"))
+                      mapping=NewMapping("90001", "Test Borough Council", "ATS"))
     assert len(rows(cl, ds, "client_list", "jobiqo_org_id = 9001")) == 1
     m = rows(cl, ds, "client_mapping", "client_id = '90001'")
     assert m.iloc[0]["jobiqo_org_id"] == 9001 and m.iloc[0]["status"] == "active"
@@ -34,7 +34,7 @@ def test_duplicate_id_or_name_is_refused_and_nothing_is_written(bqds):
         writes.add_client(cl, ds, "t", 9003, "Unique  Trust.", "lgjobs", None)
     with pytest.raises(RuleError, match="needs a Client_ID"):   # mapping fails after the client insert...
         writes.add_client(cl, ds, "t", 9004, "Rolled Back Trust", "lgjobs", None,
-                          mapping=NewMapping(None, "Rolled Back Trust", "Ats client"))
+                          mapping=NewMapping(None, "Rolled Back Trust", "ATS"))
     assert rows(cl, ds, "client_list", "jobiqo_org_id = 9004").empty   # ...and the whole save rolled back
     assert bq.count(cl, ds, "change_log") == before
 
@@ -62,13 +62,13 @@ def test_mapping_key_rules(bqds):
     writes.add_client(cl, ds, "t", 9007, "Keys Council", "jobsgopublic", None)
     writes.add_mapping(cl, ds, "t", None, "Keys & District Council", "MyJobsScotland", 9007)
     with pytest.raises(RuleError, match="already in the mapping for a source that matches on names"):
-        writes.add_mapping(cl, ds, "t", None, "Keys and District Council", "All tribepad feed", 9007)
+        writes.add_mapping(cl, ds, "t", None, "Keys and District Council", "Tribepad feed", 9007)
     with pytest.raises(RuleError, match="leave the Client_ID blank"):
         writes.add_mapping(cl, ds, "t", "KDC", "Keys District", "MyJobsScotland", 9007)
-    writes.add_mapping(cl, ds, "t", "90072", "Keys and District Council", "Ats client", 9007)  # ID row: fine
-    writes.add_mapping(cl, ds, "t", "90072b", "Keys Council HR", "Ats client", 9007)
+    writes.add_mapping(cl, ds, "t", "90072", "Keys and District Council", "ATS", 9007)  # ID row: fine
+    writes.add_mapping(cl, ds, "t", "90072b", "Keys Council HR", "ATS", 9007)
     with pytest.raises(RuleError, match="already in the mapping"):
-        writes.add_mapping(cl, ds, "t", "90072", "Another Name", "Ats client", 9007)
+        writes.add_mapping(cl, ds, "t", "90072", "Another Name", "ATS", 9007)
     with pytest.raises(RuleError, match="capture method from the list"):
         writes.add_mapping(cl, ds, "t", "90071", "Keys Council", "Carrier pigeon", 9007)
     writes.add_mapping(cl, ds, "t", None, "Keys Council careers page", "Individual scrape", 9007)  # no key
@@ -77,17 +77,17 @@ def test_mapping_key_rules(bqds):
 def test_move_a_mapping_row_to_another_client(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9101, "Old Centre", "jobsgopublic", None,
-                      mapping=NewMapping("91001", "Old Centre", "Ats client"))
+                      mapping=NewMapping("91001", "Old Centre", "ATS"))
     writes.add_client(cl, ds, "t", 9102, "New Charity", "jobsgopublic", None)
     mid = rows(cl, ds, "client_mapping", "client_id = '91001'").iloc[0]["mapping_id"]
-    writes.update_mapping(cl, ds, "t", mid, "91001", "Old Centre", "Ats client", 9102)
+    writes.update_mapping(cl, ds, "t", mid, "91001", "Old Centre", "ATS", 9102)
     assert rows(cl, ds, "client_mapping", f"mapping_id = '{mid}'").iloc[0]["jobiqo_org_id"] == 9102
 
 
 def test_client_status_new_then_changed_and_merged_clients_take_no_new_rows(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9111, "Old District Council", "jobsgopublic", None,
-                      mapping=NewMapping("91101", "Old District Council", "Ats client"))
+                      mapping=NewMapping("91101", "Old District Council", "ATS"))
     writes.add_client(cl, ds, "t", 9112, "New Unitary Council", "jobsgopublic", None)
     row = rows(cl, ds, "client_list", "jobiqo_org_id = 9111").iloc[0]
     assert row["status"] == "new" and pd.notna(row["status_since"])        # every new client starts New
@@ -104,13 +104,13 @@ def test_client_status_new_then_changed_and_merged_clients_take_no_new_rows(bqds
         writes.set_client_status(cl, ds, "t", 9111, "retired")
 
     with pytest.raises(RuleError, match="merged or dissolved"):                 # no new row to a merged client
-        writes.add_mapping(cl, ds, "t", "91102", "Old District HR", "Ats client", 9111)
+        writes.add_mapping(cl, ds, "t", "91102", "Old District HR", "ATS", 9111)
     mid = rows(cl, ds, "client_mapping", "client_id = '91101'").iloc[0]["mapping_id"]
-    writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "Ats client", 9111)
-    writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "Ats client", 9112)
+    writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "ATS", 9111)
+    writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "ATS", 9112)
     with pytest.raises(RuleError, match="merged or dissolved"):                 # and none moved back to it
-        writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "Ats client", 9111)
-    pending = writes.add_mapping(cl, ds, "t", "91103", "Old District Schools", "Ats client", None)
+        writes.update_mapping(cl, ds, "t", mid, "91101", "Old District Council (old ATS)", "ATS", 9111)
+    pending = writes.add_mapping(cl, ds, "t", "91103", "Old District Schools", "ATS", None)
     with pytest.raises(RuleError, match="merged or dissolved"):
         writes.activate_mapping(cl, ds, "t", pending, 9111)
 
@@ -133,13 +133,13 @@ def test_set_statuses_changes_many_in_one_go_and_logs_only_changes(bqds):
 def test_rename_client_and_retire_mapping(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9201, "Rename Me", "jobsgopublic", None,
-                      mapping=NewMapping("92001", "Rename Me", "Ats client"))
+                      mapping=NewMapping("92001", "Rename Me", "ATS"))
     writes.update_client(cl, ds, "t", 9201, "Renamed Council", "jobsgopublic,lgjobs", "JGP ATS Organic Feed")
     row = rows(cl, ds, "client_list", "jobiqo_org_id = 9201").iloc[0]
     assert row["jobiqo_org_name"] == "Renamed Council" and row["output_feed"] == "JGP ATS Organic Feed"
     mid = rows(cl, ds, "client_mapping", "client_id = '92001'").iloc[0]["mapping_id"]
     writes.retire_mapping(cl, ds, "t", mid)
-    writes.add_mapping(cl, ds, "t", "92001", "Reused Account", "Ats client", 9201)   # retired IDs are free
+    writes.add_mapping(cl, ds, "t", "92001", "Reused Account", "ATS", 9201)   # retired IDs are free
     log = rows(cl, ds, "change_log", f"row_key = '{mid}' AND action = 'retire'")
     assert len(log) == 1 and pd.notna(log.iloc[0]["before"])
 
@@ -228,7 +228,7 @@ def test_set_hq_addresses_inserts_updates_and_logs_only_changes(bqds):
         writes.set_hq_addresses(cl, ds, "hq3", {9131: {"address": "x"}})
 
 
-def test_set_paid_sets_listed_clients_makes_the_rest_organic_and_logs_only_changes(bqds):
+def test_set_paid_sets_listed_clients_ends_unlisted_paid_ones_and_logs_only_changes(bqds):
     cl, ds = bqds
     for i in (9141, 9142, 9143):
         writes.add_client(cl, ds, "t", i, f"Paying Body {i}", "jobsgopublic", None)   # no details row yet
@@ -240,9 +240,9 @@ def test_set_paid_sets_listed_clients_makes_the_rest_organic_and_logs_only_chang
     got = rows(cl, ds, "client_details", "jobiqo_org_id IN (9141, 9142, 9143)").set_index("jobiqo_org_id")
     assert got.loc[9141, "tier"] == "paid" and got.loc[9141, "paid_until"] == date(2099, 12, 31)
     assert got.loc[9142, "tier"] == "organic" and got.loc[9142, "paid_basis"] == "advert"
-    assert got.loc[9143, "tier"] == "organic" and pd.isna(got.loc[9143, "paid_basis"])   # not listed: organic
+    assert 9143 not in got.index                          # not listed, never paid: no tier set, no row made
     logged = set(rows(cl, ds, "change_log", "changed_by = 'p1' AND action = 'paid'")["row_key"])
-    assert {"9141", "9142", "9143"} <= logged
+    assert {"9141", "9142"} <= logged and "9143" not in logged
 
     writes.set_paid(cl, ds, "p2", first)                                   # the same list again: no changes
     assert rows(cl, ds, "change_log", "changed_by = 'p2'").empty
@@ -251,12 +251,15 @@ def test_set_paid_sets_listed_clients_makes_the_rest_organic_and_logs_only_chang
     got = rows(cl, ds, "client_details", "jobiqo_org_id IN (9141, 9142)").set_index("jobiqo_org_id")
     assert got.loc[9142, "tier"] == "paid" and pd.isna(got.loc[9142, "paid_from"])       # blank date -> NULL
     assert got.loc[9141, "tier"] == "organic" and got.loc[9141, "paid_until"] == date(2099, 12, 31)  # history kept
-    assert set(rows(cl, ds, "change_log", "changed_by = 'p3'")["row_key"]) == {"9141", "9142"}
+    assert set(rows(cl, ds, "change_log", "changed_by = 'p3'")["row_key"]) == {"9141", "9142"}   # paid -> organic
+    writes.set_details(cl, ds, "t", {9141: {"tier": None}})                   # tier cleared: not set
+    writes.set_paid(cl, ds, "p5", {9142: {"tier": "paid", "paid_basis": "organisation"}})
+    assert rows(cl, ds, "change_log", "changed_by = 'p5'").empty               # a blank tier stays blank
     assert len(rows(cl, ds, "client_details", "jobiqo_org_id = 9142")) == 1                # updated, not added
 
     with pytest.raises(RuleError, match="not in the client list"):
         writes.set_paid(cl, ds, "p4", {9141: {"tier": "paid"}, 1: {"tier": "paid"}})
-    assert rows(cl, ds, "client_details", "jobiqo_org_id = 9141").iloc[0]["tier"] == "organic"   # all or nothing
+    assert pd.isna(rows(cl, ds, "client_details", "jobiqo_org_id = 9141").iloc[0]["tier"])   # all or nothing
     for bad in ({"tier": "gold"}, {"tier": "paid", "paid_basis": "per job"}, {"tier": "paid", "note": "x"},
                 {"tier": "paid", "paid_from": date(2026, 2, 1), "paid_until": date(2026, 1, 1)}):
         with pytest.raises(ValueError):
@@ -345,8 +348,8 @@ def test_set_details_changes_many_clients_and_checks_the_fields(bqds):
 def test_merged_client_records_its_successors_and_its_rows_move(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9621, "Old County Council", "jobsgopublic", None,
-                      mapping=NewMapping("96201", "Old County Council", "Ats client"))
-    writes.add_mapping(cl, ds, "t", "96202", "Old County Schools", "Ats client", 9621)
+                      mapping=NewMapping("96201", "Old County Council", "ATS"))
+    writes.add_mapping(cl, ds, "t", "96202", "Old County Schools", "ATS", 9621)
     for i, name in ((9622, "North Unitary"), (9623, "West Unitary")):
         writes.add_client(cl, ds, "t", i, name, "jobsgopublic", None)
 
@@ -382,7 +385,7 @@ def test_merged_client_records_its_successors_and_its_rows_move(bqds):
 def test_retire_all_rows_of_a_dissolved_client(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9631, "Closed Trust", "jobsgopublic", None,
-                      mapping=NewMapping("96301", "Closed Trust", "Ats client"))
+                      mapping=NewMapping("96301", "Closed Trust", "ATS"))
     writes.set_client_status(cl, ds, "t", 9631, "dissolved")
     writes.retire_active_mappings(cl, ds, "t", 9631)
     assert set(rows(cl, ds, "client_mapping", "client_id = '96301'")["status"]) == {"retired"}
@@ -391,7 +394,7 @@ def test_retire_all_rows_of_a_dissolved_client(bqds):
 def test_change_jobiqo_id_moves_everything_and_refuses_an_id_in_use(bqds):
     cl, ds = bqds
     writes.add_client(cl, ds, "t", 9641, "Wrong ID Council", "jobsgopublic", None,
-                      mapping=NewMapping("96401", "Wrong ID Council", "Ats client"))
+                      mapping=NewMapping("96401", "Wrong ID Council", "ATS"))
     writes.add_client(cl, ds, "t", 9642, "Neighbour Council", "jobsgopublic", None)
     writes.add_client(cl, ds, "t", 9643, "Gone Council", "jobsgopublic", None)
     writes.set_hq_addresses(cl, ds, "t", {9641: {"hq_city": "Rightby"}})
@@ -419,3 +422,58 @@ def test_list_values_can_be_added_once(bqds):
     writes.add_list_value(cl, ds, "t", "client_type", "Test ATS")                  # another list: fine
     with pytest.raises(ValueError):
         writes.add_list_value(cl, ds, "t", "nation", "Wales")
+
+
+def test_rename_capture_method_moves_every_row_and_logs_it(bqds):
+    cl, ds = bqds
+    writes.add_capture_method(cl, ds, "t", "Old Way", "optional")
+    writes.add_client(cl, ds, "t", 9701, "Renamed Route Council", "jobsgopublic", None)
+    with_id = writes.add_mapping(cl, ds, "t", "R9701", "Renamed Route Council", "Old Way", 9701)
+    without = writes.add_mapping(cl, ds, "t", None, "Renamed Route Scrape", "Old Way", 9701)
+    with pytest.raises(RuleError, match="have no Client_ID"):
+        writes.rename_capture_method(cl, ds, "t", "Old Way", "New Way", key_type="id")
+    with pytest.raises(RuleError, match="already on the list"):
+        writes.rename_capture_method(cl, ds, "t", "Old Way", "ats")
+    with pytest.raises(RuleError, match="not on the list"):
+        writes.rename_capture_method(cl, ds, "t", "No Such Way", "New Way")
+    assert rows(cl, ds, "change_log", "changed_by = 'r' OR action LIKE 'rename%'").empty   # refused: nothing written
+
+    writes.rename_capture_method(cl, ds, "r", "Old Way", " New  Way ")
+    methods = rows(cl, ds, "capture_methods", "capture_method IN ('Old Way', 'New Way')")
+    assert methods[["capture_method", "key_type"]].values.tolist() == [["New Way", "optional"]]
+    moved = rows(cl, ds, "client_mapping", f"mapping_id IN ('{with_id}', '{without}')")
+    assert set(moved["capture_method"]) == {"New Way"} and set(moved["updated_by"]) == {"r"}
+    log = rows(cl, ds, "change_log", "changed_by = 'r'")
+    assert sorted(log["action"]) == ["rename", "rename method", "rename method"]
+
+    writes.retire_mapping(cl, ds, "r2", without)
+    writes.rename_capture_method(cl, ds, "r3", "New Way", "Newer Way", key_type="id")   # only live rows need an ID
+    assert rows(cl, ds, "capture_methods", "capture_method = 'Newer Way'").iloc[0]["key_type"] == "id"
+    writes.rename_capture_method(cl, ds, "r4", "Newer Way", "Newer Way", key_type="optional")   # key type only
+    assert rows(cl, ds, "change_log", "changed_by = 'r4'")["action"].tolist() == ["rename"]
+
+
+def test_remove_capture_method_only_when_no_row_ever_used_it(bqds):
+    cl, ds = bqds
+    writes.add_capture_method(cl, ds, "t", "Unused Way", "optional")
+    writes.add_capture_method(cl, ds, "t", "Used Way", "optional")
+    writes.add_client(cl, ds, "t", 9702, "Removal Council", "jobsgopublic", None)
+    used = writes.add_mapping(cl, ds, "t", None, "Removal Council", "Used Way", 9702)
+    writes.retire_mapping(cl, ds, "t", used)
+    with pytest.raises(RuleError, match="Mapping rows use"):          # a retired row still counts
+        writes.remove_capture_method(cl, ds, "t", "Used Way")
+    with pytest.raises(RuleError, match="not on the list"):
+        writes.remove_capture_method(cl, ds, "t", "No Such Way")
+    writes.remove_capture_method(cl, ds, "x", "Unused Way")
+    assert rows(cl, ds, "capture_methods", "capture_method = 'Unused Way'").empty
+    assert rows(cl, ds, "change_log", "changed_by = 'x'")["action"].tolist() == ["remove"]
+
+
+def test_rerunning_setup_leaves_lists_that_have_values_alone(bqds):
+    import create_dataset
+    cl, ds = bqds
+    writes.rename_capture_method(cl, ds, "t", "ATS", "Old Name For ATS")
+    before = sorted(rows(cl, ds, "capture_methods")["capture_method"])
+    create_dataset.build(cl, ds)
+    assert sorted(rows(cl, ds, "capture_methods")["capture_method"]) == before     # "ATS" is not added back
+    assert "ATS" not in before

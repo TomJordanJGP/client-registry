@@ -21,15 +21,15 @@ KEY_TYPES = ("id", "name", "optional")
 # The lists a new dataset starts with. They live in the capture_methods and output_feeds tables, and the
 # editor adds to them on the Lists page; changing these only affects datasets created afterwards.
 STARTING_CAPTURE_METHODS = {
-    "API into ats": "id",
-    "Feed into ats": "id",
-    "Ats client": "id",
+    "ATS": "id",
+    "ATS (via API)": "id",
+    "ATS (via feed)": "id",
+    "ATS (via n8n)": "id",
     "Civil service scrape": "id",
     "Tribepad api": "name",
-    "All tribepad feed": "name",
+    "Tribepad feed": "name",
     "MyJobsScotland": "name",
     "Individual scrape": "optional",
-    "N8N": "optional",
 }
 STARTING_OUTPUT_FEEDS = (
     "JGP ATS",

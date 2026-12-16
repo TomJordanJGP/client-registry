@@ -3,7 +3,7 @@ SELECT
   c.jobiqo_org_id, c.jobiqo_org_name, c.job_boards, c.output_feed, c.status,
   COALESCE(c.status_since, c.created_at) AS status_since,
   d.government_code, d.client_type, d.council_tier, d.ats_platform, d.careers_url,
-  COALESCE(d.tier, 'organic') AS tier, d.paid_basis, d.paid_from, d.paid_until, d.hq_street, d.hq_city, d.hq_county, d.hq_postcode, d.hq_region, d.hq_country,
+  d.tier, d.paid_basis, d.paid_from, d.paid_until, d.hq_street, d.hq_city, d.hq_county, d.hq_postcode, d.hq_region, d.hq_country,
   d.hq_website,
   m.capture_methods, m.client_ids, m.mapping_rows, s.successors
 FROM `{ds}.client_list` AS c

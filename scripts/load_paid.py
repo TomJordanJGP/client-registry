@@ -4,7 +4,8 @@ The file lists every paying client, one row per client (internal: it names real 
 Jobiqo ID, Paid basis, Paid from, Paid until (dates as YYYY-MM-DD; blank when not known). Extra columns are ignored.
 
 A listed client is paid until its paid until date has passed, then organic (its dates are kept). A blank paid
-until counts as still paid. Every client NOT in the file becomes organic, keeping any earlier paid basis and dates.
+until counts as still paid. A client NOT in the file that was paid becomes organic, keeping its earlier paid basis
+and dates; any other client not in the file keeps its tier (organic, or blank: not set).
 
 Usage: venv/bin/python scripts/load_paid.py --file internal/paid/<file>.csv [--live] [--apply]
 Without --apply it only reports what would change.
@@ -61,12 +62,12 @@ def main() -> None:
         sys.exit(f"The file has no {missing} column. Nothing changed.")
     paid = plan(sheet, datetime.now(ZoneInfo("Europe/London")).date())
     cl = bq.client()
-    current = bq.read(cl, f"""SELECT l.jobiqo_org_id, l.jobiqo_org_name, l.status, IFNULL(d.tier, 'organic') AS tier
+    current = bq.read(cl, f"""SELECT l.jobiqo_org_id, l.jobiqo_org_name, l.status, IFNULL(d.tier, '(not set)') AS tier
 FROM `{config.ds(dataset)}.client_list` AS l
 LEFT JOIN `{config.ds(dataset)}.client_details` AS d USING (jobiqo_org_id)""").set_index("jobiqo_org_id")
 
     unknown = sorted(set(paid) - set(current.index))
-    new_tier = pd.Series("organic", index=current.index)
+    new_tier = current["tier"].replace("paid", "organic")          # not listed: a paid client's contract has ended
     new_tier.loc[[i for i in paid if i in current.index]] = [paid[i]["tier"] for i in paid if i in current.index]
     turns = current[current["tier"] != new_tier]
     print(f"{dataset}: {len(paid):,} clients listed, {len(current):,} in the registry")

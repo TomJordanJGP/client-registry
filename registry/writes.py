@@ -499,6 +499,50 @@ VALUES (@v, @key_type, CURRENT_TIMESTAMP(), @user);
     _save(cl, dataset, body, _common(user) + [S("v", " ".join(name.split())), S("key_type", key_type)])
 
 
+def rename_capture_method(cl: bigquery.Client, dataset: str, user: str, old: str, new: str,
+                          key_type: str | None = None) -> None:
+    """Rename a capture method on the list and on every mapping row that uses it, and optionally change its
+    key type. Logged once for the list and once per mapping row."""
+    if key_type is not None and key_type not in config.KEY_TYPES:
+        raise ValueError(key_type)
+    rows = "`{ds}.client_mapping` WHERE capture_method = @old"
+    body = (_exists("capture_methods", "capture_method = @old", "That capture method is not on the list.")
+            + _fail("@v = ''", "Enter a name.")
+            + _fail("EXISTS (SELECT 1 FROM `{ds}.capture_methods` WHERE LOWER(capture_method) = LOWER(@v)"
+                    " AND capture_method != @old)", "That capture method is already on the list.")
+            + _fail(f"@key_type = 'id' AND EXISTS (SELECT 1 FROM {rows} AND status != 'retired'"
+                    " AND client_id IS NULL)", "Some of its rows have no Client_ID, which this key type needs.")
+            + _fail(f"@key_type = 'name' AND EXISTS (SELECT 1 FROM {rows} AND status != 'retired'"
+                    " AND client_id IS NOT NULL)", "Some of its rows have a Client_ID, which this key type forbids.")
+            + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'capture_methods', @old, 'rename',
+  TO_JSON(STRUCT(capture_method, key_type)),
+  TO_JSON(STRUCT(@v AS capture_method, IFNULL(@key_type, key_type) AS key_type))
+FROM `{ds}.capture_methods` WHERE capture_method = @old;
+""" + LOG + f"""SELECT CURRENT_TIMESTAMP(), @user, 'client_mapping', mapping_id, 'rename method',
+  TO_JSON(STRUCT(capture_method)), TO_JSON(STRUCT(@v AS capture_method))
+FROM {rows} AND @v != @old;
+UPDATE `{{ds}}.capture_methods` SET capture_method = @v, key_type = IFNULL(@key_type, key_type)
+WHERE capture_method = @old;
+UPDATE `{{ds}}.client_mapping` SET capture_method = @v, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE capture_method = @old AND @v != @old;
+""")
+    _save(cl, dataset, body, _common(user) + [S("old", old), S("v", " ".join(new.split())),
+                                              S("key_type", key_type)])
+
+
+def remove_capture_method(cl: bigquery.Client, dataset: str, user: str, name: str) -> None:
+    """Take a capture method off the list. Only one that no mapping row has ever used (retired rows count),
+    so no row or history points to a method that is gone. Not offered in the app."""
+    body = (_exists("capture_methods", "capture_method = @v", "That capture method is not on the list.")
+            + _fail("EXISTS (SELECT 1 FROM `{ds}.client_mapping` WHERE capture_method = @v)",
+                    "Mapping rows use this capture method, so it stays on the list.")
+            + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'capture_methods', @v, 'remove', TO_JSON(STRUCT(capture_method, key_type)), NULL
+FROM `{ds}.capture_methods` WHERE capture_method = @v;
+DELETE FROM `{ds}.capture_methods` WHERE capture_method = @v;
+""")
+    _save(cl, dataset, body, _common(user) + [S("v", name)])
+
+
 def add_output_feed(cl: bigquery.Client, dataset: str, user: str, name: str) -> None:
     """Add an output feed to the list."""
     body = _fail("@v = ''", "Enter a name.") + _fail(
@@ -599,8 +643,9 @@ _PAID_OF = lambda alias: "TO_JSON_STRING(STRUCT(" + ", ".join(f"{alias}.{f}" for
 
 def set_paid(cl: bigquery.Client, dataset: str, user: str, paid: dict[int, dict]) -> None:
     """Load the full list of clients' paid fields in one transaction: each listed client gets its tier, paid basis
-    and dates (a blank one becomes NULL); every client NOT listed becomes organic, keeping its last paid basis and
-    dates as history. Clients with no client_details row get one. Only real changes are logged."""
+    and dates (a blank one becomes NULL). A client NOT listed that was paid becomes organic, keeping its last paid
+    basis and dates as history; any other unlisted client keeps its tier (organic, or blank: not set). Listed
+    clients with no client_details row get one. Only real changes are logged."""
     for jid, p in paid.items():
         if set(p) - set(config.PAID_FIELDS) or p.get("tier") not in config.TIERS:
             raise ValueError(f"{jid}: paid fields must be {config.PAID_FIELDS} with tier in {config.TIERS}")
@@ -612,13 +657,14 @@ def set_paid(cl: bigquery.Client, dataset: str, user: str, paid: dict[int, dict]
             " CAST(NULLIF(@p_from[OFFSET(o)], '') AS DATE) AS paid_from,"
             " CAST(NULLIF(@p_until[OFFSET(o)], '') AS DATE) AS paid_until FROM UNNEST(@p_ids) AS i WITH OFFSET o)")
     keep = lambda f: f"IF(p.jobiqo_org_id IS NULL, d.{f}, p.{f}) AS {f}"  # noqa: E731
-    changed = f"(t.jobiqo_org_id IS NULL OR {_PAID_OF('t')} != {_PAID_OF('n')})"
+    changed = f"IF(t.jobiqo_org_id IS NULL, n.tier IS NOT NULL, {_PAID_OF('t')} != {_PAID_OF('n')})"
     fields = ", ".join(config.PAID_FIELDS)
     body = _fail("EXISTS (SELECT 1 FROM UNNEST(@p_ids) AS i WHERE i NOT IN"
                  " (SELECT jobiqo_org_id FROM `{ds}.client_list`))",
                  "Some of these Jobiqo IDs are not in the client list.") + f"""
 CREATE TEMP TABLE paid_new AS
-SELECT c.jobiqo_org_id, IFNULL(p.tier, 'organic') AS tier, {keep('paid_basis')}, {keep('paid_from')},
+SELECT c.jobiqo_org_id, IF(p.jobiqo_org_id IS NULL, IF(d.tier = 'paid', 'organic', d.tier), p.tier) AS tier,
+       {keep('paid_basis')}, {keep('paid_from')},
        {keep('paid_until')}
 FROM `{{ds}}.client_list` AS c
 LEFT JOIN {rows} AS p ON p.jobiqo_org_id = c.jobiqo_org_id
@@ -633,7 +679,7 @@ FROM paid_new AS n
 WHERE n.jobiqo_org_id = t.jobiqo_org_id AND {changed};
 INSERT INTO `{{ds}}.client_details` (jobiqo_org_id, {fields}, updated_at, updated_by)
 SELECT n.*, CURRENT_TIMESTAMP(), @user FROM paid_new AS n
-WHERE n.jobiqo_org_id NOT IN (SELECT jobiqo_org_id FROM `{{ds}}.client_details`);
+WHERE n.jobiqo_org_id NOT IN (SELECT jobiqo_org_id FROM `{{ds}}.client_details`) AND n.tier IS NOT NULL;
 DROP TABLE paid_new;
 """
     ids = list(paid)

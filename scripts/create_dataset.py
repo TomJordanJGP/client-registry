@@ -1,4 +1,5 @@
-"""Create (or bring up to date) a registry dataset: tables, lock row, starting lists, views. Safe to rerun.
+"""Create (or bring up to date) a registry dataset: tables, lock row, starting lists (a new dataset only),
+views. Safe to rerun.
 
 Usage: venv/bin/python scripts/create_dataset.py [--dataset client_registry_dev]
 """

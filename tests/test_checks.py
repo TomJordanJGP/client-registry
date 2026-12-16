@@ -15,10 +15,10 @@ def clients():
 
 
 def mapping():
-    rows = [("m1", "81205", "Westmoor Children's Charity", "Ats client", 9001, "active"),
+    rows = [("m1", "81205", "Westmoor Children's Charity", "ATS", 9001, "active"),
             ("m2", None, "Highmoor Council", "MyJobsScotland", 9002, "active"),
             ("m3", None, "Cairn Housing Association", "MyJobsScotland", None, "pending"),
-            ("m4", "80999", "Old account", "Ats client", 9003, "retired"),
+            ("m4", "80999", "Old account", "ATS", 9003, "retired"),
             ("m5", "5629F8", "Example Agency", "Civil service scrape", 9003, "active")]
     df = pd.DataFrame(rows, columns=["mapping_id", "client_id", "client_org_name", "capture_method",
                                      "jobiqo_org_id", "status"])
@@ -96,28 +96,28 @@ def test_similar_names_include_pending_rows():
 
 
 def test_id_rules():
-    assert check("81205", "X", "Ats client") == ["block"]                # Client_ID taken
-    assert check("80999", "X", "Ats client") == []                       # retired ID is free again
-    assert check("5629f8", "X", "Ats client") == ["block"]               # codes compared tidied
-    assert check(None, "X", "Feed into ats") == ["block"]                # ID methods need a Client_ID
+    assert check("81205", "X", "ATS") == ["block"]                # Client_ID taken
+    assert check("80999", "X", "ATS") == []                       # retired ID is free again
+    assert check("5629f8", "X", "ATS") == ["block"]               # codes compared tidied
+    assert check(None, "X", "ATS (via feed)") == ["block"]                # ID methods need a Client_ID
     assert check("1", "X", "Carrier pigeon") == ["block"]                # not on the list
     assert check("1", "X", None) == ["block"]
 
 
 def test_name_rules():
-    assert check(None, "Highmoor Council", "All tribepad feed") == ["block"]       # name used
+    assert check(None, "Highmoor Council", "Tribepad feed") == ["block"]       # name used
     assert check(None, "Highmoor  Council.", "MyJobsScotland") == ["block"]        # compared tidied
     assert check(None, "Highmoor Council", "MyJobsScotland", exclude_mapping_id="m2") == []
     assert check(None, "Cairn Housing Association", "Tribepad api") == ["block"]   # pending row counts
     assert check("Lowmoor Council", "Lowmoor Council", "MyJobsScotland") == ["block"]   # Client_ID stays blank
     assert check(None, "Lowmoor Council", "MyJobsScotland") == []
-    assert check("81299", "Highmoor Council", "Ats client") == []     # an ID row may share a name
+    assert check("81299", "Highmoor Council", "ATS") == []     # an ID row may share a name
 
 
 def test_scrapes_need_no_key_and_names_may_repeat_by_id():
     assert check(None, "Highmoor Council", "Individual scrape") == []
-    assert check("", "Anything", "N8N") == []
-    assert check("87777", "Highmoor Council", "Ats client") == []
+    assert check("", "Anything", "Individual scrape") == []
+    assert check("87777", "Highmoor Council", "ATS") == []
 
 
 def test_check_details_only_checks_values_that_change():

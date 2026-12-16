@@ -68,9 +68,9 @@ def test_capture_method_and_client_id_per_row():
     load = build(book())
     assert key(mapping_row(load, "Northvale Borough Council")) == ("Individual scrape", "5")
     assert key(mapping_row(load, "Some CS Body")) == ("Civil service scrape", "302122")
-    assert key(mapping_row(load, "Example PCC Recruitment")) == ("Ats client", "77")
-    assert key(mapping_row(load, "Eastport Council")) == ("All tribepad feed", None)
-    assert key(mapping_row(load, "Westmoor Scrape")) == ("N8N", None)
+    assert key(mapping_row(load, "Example PCC Recruitment")) == ("ATS", "77")
+    assert key(mapping_row(load, "Eastport Council")) == ("Tribepad feed", None)
+    assert key(mapping_row(load, "Westmoor Scrape")) == ("ATS (via n8n)", None)
     assert key(mapping_row(load, "Example CS Office")) == ("Civil service scrape", None)
     assert key(mapping_row(load, "Example PCC")) == (None, None)     # matched on name: no Client_ID
     assert "Odd" not in set(load.mapping["client_org_name"])

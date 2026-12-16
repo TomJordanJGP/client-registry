@@ -1,5 +1,6 @@
 import uuid
 
+import pandas as pd
 import pytest
 
 from registry import bq, config
@@ -44,15 +45,15 @@ def _insert_bad_rows(cl, ds):
                client(6, "Gone", status="merged"), client(7, "Old Word", status="retired"),
                client(8, "Long New", status="new", since="TIMESTAMP '2020-01-01'"),
                client(9, "Just New", status="new")]
-    rows = [row("a", "100", "A", "Ats client", 2), row("b", "100", "B", "Ats client", 2),
-            row("c", None, "No Id", "Ats client", 2),
+    rows = [row("a", "100", "A", "ATS", 2), row("b", "100", "B", "ATS", 2),
+            row("c", None, "No Id", "ATS", 2),
             row("d", "Highmoor", "Highmoor Council", "MyJobsScotland", 2),
-            row("k", None, "Highmoor  Council.", "All tribepad feed", 2),
+            row("k", None, "Highmoor  Council.", "Tribepad feed", 2),
             row("e", None, "Some Scrape", "Individual scrape", 2),
-            row("f", "200", "Orphan", "Ats client", None),
-            row("g", "300", "Pending With Id", "Ats client", 2, "pending"),
-            row("h", "400", "To Merged", "Ats client", 6),
-            row("l", "700", "To Nowhere", "Ats client", 77),
+            row("f", "200", "Orphan", "ATS", None),
+            row("g", "300", "Pending With Id", "ATS", 2, "pending"),
+            row("h", "400", "To Merged", "ATS", 6),
+            row("l", "700", "To Nowhere", "ATS", 77),
             row("i", "500", "Fax", "Fax", 2), row("j", "600", "No Method", None, 2)]
     bq.run(cl, bq.render("INSERT INTO `{ds}.client_list` VALUES " + ", ".join(clients), ds))
     bq.run(cl, bq.render("INSERT INTO `{ds}.client_mapping` VALUES " + ", ".join(rows), ds))
@@ -101,6 +102,9 @@ def test_problems_view_reports_every_rule(bqds):
         assert problems[problems["problem"] == paid_ended]["row_key"].tolist() == ["3"]   # not 8: still running
         assert problems[problems["problem"] == "Paid from a date after paid until"]["row_key"].tolist() == ["4"]
         assert problems[problems["problem"] == "Tier or paid basis not valid"]["row_key"].tolist() == ["5"]
+        tiers = bq.read(cl, f"SELECT jobiqo_org_id, tier FROM `{config.ds(ds)}.master_client_list`"
+                            " WHERE jobiqo_org_id IN (3, 9)").set_index("jobiqo_org_id")["tier"]
+        assert tiers[3] == "paid" and pd.isna(tiers[9])           # a blank tier stays blank: not set yet
     finally:
         cl.delete_dataset(config.ds(ds), delete_contents=True, not_found_ok=True)
 
