@@ -10,8 +10,9 @@ import streamlit as st
 from registry import writes
 from views import data
 
-WHERE = {"client_list": "Client list", "client_mapping": "Client mapping", "client_details": "Client details"}
-CLIENT_TABLES = ("client_list", "client_details")
+WHERE = {"client_list": "Client list", "client_mapping": "Client mapping", "client_details": "Client details",
+         "client_successors": "What a merged client became"}
+CLIENT_TABLES = ("client_list", "client_details", "client_successors")
 
 
 def count() -> int:

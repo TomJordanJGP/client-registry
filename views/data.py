@@ -16,7 +16,6 @@ LABELS = {
     "status_since": "Status since",
     "government_code": "Government code",
     "client_type": "Client type",
-    "nation": "Nation",
     "council_tier": "Council tier",
     "ats_platform": "ATS platform",
     "careers_url": "Careers URL",
@@ -34,6 +33,7 @@ LABELS = {
     "capture_methods": "Capture methods",
     "client_ids": "Client_IDs",
     "mapping_rows": "Mapping rows",
+    "successors": "Became",
     "client_id": "Client_ID",
     "client_org_name": "Name the source uses",
     "capture_method": "Capture method",
@@ -66,19 +66,32 @@ def table(name: str) -> pd.DataFrame:
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def history(table_name: str, row_key: str, limit: int = 5) -> pd.DataFrame:
-    """The latest change_log entries for one row. Cleared after every save."""
+def history(tables: tuple[str, ...], row_key: str, limit: int = 5) -> pd.DataFrame:
+    """The latest change_log entries for one row, across the given tables. For a client whose Jobiqo ID was
+    changed, the entries logged under its old ID are included. Cleared after every save."""
     return bq.read(client(), f"""
+        WITH log AS (SELECT * FROM `{config.ds(dataset())}.change_log` WHERE table_name IN UNNEST(@t)),
+        keys AS (
+          SELECT @k AS k
+          UNION DISTINCT
+          SELECT JSON_VALUE(before, '$.jobiqo_org_id') FROM log
+          WHERE action = 'change id' AND JSON_VALUE(after, '$.jobiqo_org_id') = @k
+        )
         SELECT changed_at, changed_by, action, TO_JSON_STRING(before) AS before, TO_JSON_STRING(after) AS after
-        FROM `{config.ds(dataset())}.change_log`
-        WHERE table_name = @t AND row_key = @k
-        ORDER BY changed_at DESC LIMIT {int(limit)}""", [bq.S("t", table_name), bq.S("k", row_key)])
+        FROM log WHERE row_key IN (SELECT k FROM keys)
+        ORDER BY changed_at DESC LIMIT {int(limit)}""", [bq.A("t", tables), bq.S("k", row_key)])
 
 
 @st.cache_data(ttl=300, show_spinner=False)
 def possible_duplicates() -> pd.DataFrame:
     """Pairs of active clients that may be one organisation, less those marked as different."""
     return duplicates.find(table("client_list"), table("client_details"), table("not_duplicates"))
+
+
+def list_values(list_name: str) -> list[str]:
+    """The values of one of config.EDITABLE_LISTS, in alphabetical order."""
+    df = table("list_values")
+    return sorted(df.loc[df["list_name"] == list_name, "value"], key=str.lower)
 
 
 def methods() -> dict[str, str]:

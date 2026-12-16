@@ -97,14 +97,35 @@ def gone_client(clients: pd.DataFrame, jobiqo_org_id: int | None, current: int |
                             "map the source to the client that now has its jobs.")
 
 
+def client_labels(clients: pd.DataFrame) -> dict[int, str]:
+    """Jobiqo ID -> 'name (ID) · Status' (the status left off for Active ones), in name order."""
+    ordered = clients.sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
+    return {int(i): f"{n} ({i})" + ("" if s == "active" else f" · {data.status_label(s)}")
+            for i, n, s in zip(ordered["jobiqo_org_id"], ordered["jobiqo_org_name"], ordered["status"])}
+
+
+def list_choice(label: str, options, current, key: str, **kwargs):
+    """A choice from a list, with a blank first option. A current value that isn't on the list is still offered
+    (marked), so the form never silently drops it; choosing another value is checked against the list."""
+    current = None if current is None or (not isinstance(current, str) and pd.isna(current)) else current
+    choices = [None, *options] + ([current] if current is not None and current not in options else [])
+    return st.selectbox(label, choices, index=choices.index(current), key=key,
+                        format_func=lambda v: "—" if v is None else (f"{v} (not on the list)"
+                                                                      if v not in options else str(v)), **kwargs)
+
+
+def text_value(label: str, current, key: str, **kwargs) -> str | None:
+    """A text box pre-filled with `current`; blank (or only spaces) comes back as None."""
+    current = "" if current is None or (not isinstance(current, str) and pd.isna(current)) else str(current)
+    return " ".join(st.text_input(label, value=current, key=key, **kwargs).split()) or None
+
+
 def client_picker(label: str, clients: pd.DataFrame, key: str, current: int | None = None,
                   first: list[int] | None = None, **kwargs) -> int | None:
     """A searchable choice of every client as 'name (ID) · Status' (the status left off for Active ones).
     `first` puts those IDs at the top. A merged or dissolved client can be chosen, but gone_client() blocks
     saving a new row to it."""
-    ordered = clients.sort_values("jobiqo_org_name", key=lambda s: s.str.lower())
-    labels = {int(i): f"{n} ({i})" + ("" if s == "active" else f" · {data.status_label(s)}")
-              for i, n, s in zip(ordered["jobiqo_org_id"], ordered["jobiqo_org_name"], ordered["status"])}
+    labels = client_labels(clients)
     ids = list(labels)
     if first:
         top = [i for i in first if i in labels]
@@ -114,10 +135,10 @@ def client_picker(label: str, clients: pd.DataFrame, key: str, current: int | No
                         key=key, **kwargs)
 
 
-def show_history(table_name: str, row_key: str) -> None:
-    """The row's last five changes."""
-    log = data.history(table_name, str(row_key))
-    st.caption("Last changes to this row")
+def show_history(tables: tuple[str, ...], row_key) -> None:
+    """The row's last five changes, across `tables`."""
+    log = data.history(tables, str(row_key))
+    st.caption("Last changes")
     if log.empty:
         st.caption("None yet.")
     else:

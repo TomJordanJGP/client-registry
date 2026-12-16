@@ -11,12 +11,67 @@ reach us**. It replaces the "Jobiqo Organisations" workbook: please don't keep a
 
 It holds two lists:
 
-- **Client list**: one row per organisation on Jobiqo, with its Jobiqo ID, its name as it is on Jobiqo, the
-  job boards it appears on (jobsgopublic, lgjobs or both) and its output feed.
+- **Client list**: one row per organisation on Jobiqo: its Jobiqo ID and name, where its jobs go, its status,
+  and what we know about it (type, ATS, paid tier and contract, HQ address).
 - **Client mapping**: one row for each way a client's jobs come in. A council might post through an ATS
   (one row, with its ATS account number) and also appear in the Civil Service scrape (another row, with its
   Civil Service code). Each row has the name the source uses, a capture method and, for most methods, a
   Client_ID.
+"""
+
+FIELDS = """
+Every field, what it is for, and where its value comes from. Editors change all of them on **Edit**.
+
+**Client**
+
+| Field | What it is for | Value |
+|---|---|---|
+| Jobiqo ID | The organisation on Jobiqo that the client's jobs go to | A number. Change it only to correct a wrong ID (Edit → Change Jobiqo ID) |
+| Jobiqo name | The organisation's name, as it is on Jobiqo | Text. No two clients share a name |
+| Job boards | Where its jobs appear | jobsgopublic, lgjobs or both |
+| Output feed | Where its vacancies are meant to go | From the output feeds list (Lists) |
+| Status | Whether it is working with us (see Status below) | New, Active, Dormant, Merged, Dissolved, Dissolved – still posting |
+| Became | For a merged client: the client or clients it became, why, when, and a note | Chosen with the status |
+
+**Organisation**
+
+| Field | What it is for | Value |
+|---|---|---|
+| Government code | The ONS code: helps find duplicates and check the organisation still exists | E, W, S or N and 8 digits; a shared-service account has one per council, separated by "; " |
+| Client type | What kind of body it is | From the client types list (Lists) |
+| Council tier | Single, upper or lower tier | Fixed list: Single tier, Upper tier (two-tier), Lower tier (two-tier) |
+| ATS platform | The recruitment system it uses | From the ATS platforms list (Lists) |
+| Careers URL | Its own jobs page, however its jobs reach us. Essential for scrapes | A web address |
+
+**Paid**
+
+| Field | What it is for | Value |
+|---|---|---|
+| Tier | Decides the feed post-processing for its jobs | paid or organic (blank means organic) |
+| Paid basis | Whether it paid for all its jobs, or per advert | organisation or advert |
+| Paid from, Paid until | The contract dates. Problems lists a paid client whose contract has ended | Dates |
+
+**HQ address**
+
+| Field | What it is for | Value |
+|---|---|---|
+| Street, City, County, Postcode | Where its head office is. The postcode helps find duplicates | Text |
+| Region | The region of the head office | Fixed list: the English regions, Scotland, Wales, Northern Ireland, Republic of Ireland, Crown Dependency, Overseas Territory |
+| Country | The country of the head office: the UK nation for UK clients | Fixed list: England, Scotland, Wales, Northern Ireland, Ireland, Jersey, Guernsey, Isle of Man, Falkland Islands, Gibraltar |
+| Website | Its main website. Helps find duplicates | A web address |
+
+**Client mapping** (one row per way a client's jobs reach us)
+
+| Field | What it is for | Value |
+|---|---|---|
+| Client_ID | What the source sends to identify the employer: an ATS account or a Civil Service code | See Client_ID below |
+| Name the source uses | The employer's name as the source sends it. Name-matched sources route on it | Text |
+| Capture method | How we get these jobs: ATS, Civil Service, scrape, N8N, MyJobsScotland… | From the capture methods list (Lists) |
+| Client | The client these jobs go to. Blank while the employer is pending | A client |
+| Mapping status | Active, pending (not set up yet) or retired (no longer used) | Set by the pages |
+
+A client with two ways in (an ATS and the Civil Service scrape, say) has two mapping rows. The client list
+shows all of a client's capture methods together.
 """
 
 CLIENT_ID = """
@@ -76,17 +131,22 @@ employer instead.
 offered first). If its organisation isn't on Jobiqo yet, create it there, then use New client and choose
 *Set up a pending employer*.
 
-**Changing things.** **Edit** renames a client or changes its job boards, output feed or status, and
-changes, moves or retires a mapping row. Each row shows its last changes and who made them.
+**Changing things.** **Edit → Client** shows every field of a client on one form (client, organisation,
+paid, HQ address) with one **Save changes** button, then its status, then *Change Jobiqo ID*. **Edit → Mapping
+row** changes, moves or retires a mapping row. Each shows its last changes and who made them. A value from
+before the lists existed is shown as *(not on the list)*: it is kept until you choose another.
 
-**When a client merges or dissolves**, set its status on Edit. Its mapping rows stay where they are, but
-Problems lists them until you move them to the client that now has the jobs (or retire them). New mapping
-rows can't point to a merged or dissolved client.
+**When a client merges**, set its status to Merged on Edit and choose what it became: one client, or more for
+a split (Northamptonshire County Council became North and West Northamptonshire), with why (merged, or a
+duplicate Jobiqo record), the date and a note. **When it dissolves**, set Dissolved. Either way its mapping rows
+stay where they are and Problems lists them: on Edit, **Move all** sends them to the client it became, or
+**Retire all** retires them. New mapping rows can't point to a merged or dissolved client.
 
 **Possible duplicates.** On Problems, if a pair really are two organisations, press **Not a duplicate**.
 It drops off the list; **Undo** (under *Marked as not duplicates*) puts it back.
 
-**Lists.** The capture methods and output feeds the forms offer. New values can be added there.
+**Lists.** The capture methods, output feeds, ATS platforms and client types the forms offer. New values
+can be added there.
 """
 
 CHECKS = """
@@ -105,6 +165,8 @@ Every change is recorded with who made it and when.
 def page() -> None:
     st.title("How it works")
     st.markdown(WHAT_IT_IS)
+    st.subheader("The fields")
+    st.markdown(FIELDS)
     st.subheader("Client_ID")
     st.markdown(CLIENT_ID)
     st.subheader("Status")

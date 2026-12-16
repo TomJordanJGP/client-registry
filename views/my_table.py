@@ -13,16 +13,17 @@ PER = {"client": "Client", "mapping": "Mapping row"}
 # shape: one row per client can only show a client's mapping rows summed up.
 GROUPS = {
     "Client fields": {
-        shape: ["jobiqo_org_id", "jobiqo_org_name", "job_boards", "output_feed", "status", "status_since"]
+        shape: ["jobiqo_org_id", "jobiqo_org_name", "job_boards", "output_feed", "status", "status_since",
+                "successors"]
         for shape in PER
     },
     "Detail fields": {
-        shape: ["government_code", "client_type", "nation", "council_tier", "ats_platform", "careers_url"]
+        shape: list(config.ORG_FIELDS)
         for shape in PER
     },
     "Paid": {shape: list(config.PAID_FIELDS) for shape in PER},
     "HQ address": {
-        shape: ["hq_street", "hq_city", "hq_county", "hq_postcode", "hq_region", "hq_country", "hq_website"]
+        shape: list(config.HQ_FIELDS)
         for shape in PER
     },
     "Mapping fields": {
