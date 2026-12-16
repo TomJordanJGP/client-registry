@@ -83,6 +83,34 @@ PAID_FIELDS = ("tier", "paid_basis", "paid_from", "paid_until")
 # A client's HQ address, held in client_details.
 HQ_FIELDS = ("hq_street", "hq_city", "hq_county", "hq_postcode", "hq_region", "hq_country", "hq_website")
 
+# What kind of organisation a client is, held in client_details.
+ORG_FIELDS = ("government_code", "client_type", "council_tier", "ats_platform", "careers_url")
+# Every client_details field an editor can change, in the order the Edit page shows them.
+DETAIL_FIELDS = ORG_FIELDS + PAID_FIELDS + HQ_FIELDS
+DATE_FIELDS = ("paid_from", "paid_until")
+URL_FIELDS = ("careers_url", "hq_website")
+# One or more ONS (GSS) codes; a shared-service account holds one per council, separated by "; ".
+GOV_CODE_PATTERN = r"^[EWSN][0-9]{8}(; [EWSN][0-9]{8})*$"
+
+# Lists the editor can add to on the Lists page (held in the list_values table): field -> heading.
+EDITABLE_LISTS = {"ats_platform": "ATS platforms", "client_type": "Client types"}
+# Lists fixed here: they rarely change. Merged or dissolved councils keep their real tier: status says they're gone.
+COUNCIL_TIERS = ("Single tier", "Upper tier (two-tier)", "Lower tier (two-tier)")
+HQ_REGIONS = ("North East", "North West", "Yorkshire and The Humber", "East Midlands", "West Midlands",
+              "East of England", "Greater London", "South East", "South West", "Scotland", "Wales",
+              "Northern Ireland", "Republic of Ireland", "Crown Dependency", "Overseas Territory")
+# The country of the HQ: the UK nation for UK clients (it replaced the old 'nation' field).
+HQ_COUNTRIES = ("England", "Scotland", "Wales", "Northern Ireland", "Ireland", "Jersey", "Guernsey",
+                "Isle of Man", "Falkland Islands", "Gibraltar")
+FIXED_LISTS = {"council_tier": COUNCIL_TIERS, "hq_region": HQ_REGIONS, "hq_country": HQ_COUNTRIES,
+               "tier": TIERS, "paid_basis": PAID_BASES}
+
+# What a merged client became (client_successors). A split is a merge into more than one client.
+CHANGE_TYPES = {
+    "merged": "Merged into",          # the organisation was taken over or reorganised (one or more successors)
+    "duplicate": "Duplicate record of",   # the same organisation had two Jobiqo records
+}
+
 
 def ds(dataset_name: str) -> str:
     """Fully qualified dataset for SQL: project.dataset."""

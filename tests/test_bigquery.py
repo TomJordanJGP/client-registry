@@ -12,7 +12,8 @@ def test_dataset_has_tables_lock_row_and_starting_lists(bqds):
     cl, ds = bqds
     import create_dataset
     create_dataset.build(cl, ds)                       # a rerun must not add anything twice
-    for table in ("client_list", "client_mapping", "client_details", "not_duplicates", "change_log"):
+    for table in ("client_list", "client_mapping", "client_details", "not_duplicates", "change_log",
+                  "client_successors", "list_values"):
         assert bq.count(cl, ds, table) == 0
     assert bq.count(cl, ds, "write_lock") == 1
     assert bq.count(cl, ds, "capture_methods") == len(config.STARTING_CAPTURE_METHODS)
@@ -64,6 +65,13 @@ def _insert_bad_rows(cl, ds):
         " (4, 'organic', NULL, '2099-06-01', '2099-01-01', CURRENT_TIMESTAMP(), 't'),"
         " (5, 'gold', 'advert', NULL, NULL, CURRENT_TIMESTAMP(), 't'),"
         " (8, 'paid', 'organisation', '2020-01-01', '2099-12-31', CURRENT_TIMESTAMP(), 't')", ds))
+    bq.run(cl, bq.render(                                  # rules 12 and 13: values off their lists, a bad code
+        "INSERT INTO `{ds}.client_details` (jobiqo_org_id, government_code, ats_platform, client_type, council_tier,"
+        " hq_region, hq_country, updated_at, updated_by) VALUES (7, 'E0700001', 'Nope', 'Nope', 'Abolished',"
+        " 'Narnia', 'UK', CURRENT_TIMESTAMP(), 't')", ds))
+    bq.run(cl, bq.render(                                  # rule 11: 6 is merged with no successor; 9 isn't merged
+        "INSERT INTO `{ds}.client_successors` (jobiqo_org_id, successor_id, change_type, added_at, added_by)"
+        " VALUES (9, 88, 'merged', CURRENT_TIMESTAMP(), 't')", ds))
 
 
 def test_problems_view_reports_every_rule(bqds):
@@ -74,7 +82,11 @@ def test_problems_view_reports_every_rule(bqds):
     try:
         _insert_bad_rows(cl, ds)
         problems = bq.read(cl, f"SELECT * FROM `{config.ds(ds)}.problems`")
-        assert set(problems["rule"]) == set(range(1, 11))
+        assert set(problems["rule"]) == set(range(1, 14))
+        assert sorted(problems[problems["rule"] == 11]["row_key"]) == ["6", "9", "9"]
+        assert sorted(problems[problems["rule"] == 12]["problem"]) == sorted(
+            f"{f} not on the list" for f in ("ATS platform", "Client type", "Council tier", "HQ region", "HQ country"))
+        assert problems[problems["rule"] == 13]["row_key"].tolist() == ["7"]
         by_problem = problems.groupby("problem").size().to_dict()
         assert by_problem["Points to a merged or dissolved client"] == 1
         assert by_problem["Points to a client that is missing"] == 1

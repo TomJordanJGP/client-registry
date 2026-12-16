@@ -9,12 +9,13 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date
 
 from google.api_core.exceptions import GoogleAPICallError
 from google.cloud import bigquery
 
 from . import config
-from .bq import A, I, IA, S, render, run
+from .bq import A, D, I, IA, S, render, run
 from .names import name_key
 
 
@@ -184,39 +185,238 @@ def activate_mapping(cl: bigquery.Client, dataset: str, user: str, mapping_id: s
           _common(user) + [S("p_mapping_id", mapping_id), I("p_jobiqo_org_id", jobiqo_org_id)])
 
 
+CLIENT_CHANGED = ("(t.jobiqo_org_name IS DISTINCT FROM @c_name OR t.job_boards IS DISTINCT FROM @c_job_boards"
+                  " OR t.output_feed IS DISTINCT FROM @c_output_feed)")
+
+
 def update_client(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int, name: str,
-                  job_boards: str | None, output_feed: str | None) -> None:
-    """Change a client's name (after it changed on Jobiqo), job boards or output feed."""
+                  job_boards: str | None, output_feed: str | None, details: dict | None = None) -> None:
+    """Change a client's name (after it changed on Jobiqo), job boards and output feed and, when `details` is
+    given, its client_details fields (any of config.DETAIL_FIELDS; see set_details), all in one save. Each table
+    is changed and logged only where a value really changes."""
     body = _exists("client_list", "jobiqo_org_id = @c_jobiqo_org_id", "That client no longer exists.") \
-        + CLIENT_CHECKS + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_list', CAST(jobiqo_org_id AS STRING),
+        + CLIENT_CHECKS + LOG + f"""SELECT CURRENT_TIMESTAMP(), @user, 'client_list', CAST(jobiqo_org_id AS STRING),
   'edit', TO_JSON(t), TO_JSON(STRUCT(@c_name AS jobiqo_org_name, @c_job_boards AS job_boards,
                                     @c_output_feed AS output_feed))
-FROM `{ds}.client_list` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id;
-UPDATE `{ds}.client_list`
+FROM `{{ds}}.client_list` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id AND {CLIENT_CHANGED};
+UPDATE `{{ds}}.client_list` AS t
 SET jobiqo_org_name = @c_name, name_key = @c_name_key, job_boards = @c_job_boards,
     output_feed = @c_output_feed, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
-WHERE jobiqo_org_id = @c_jobiqo_org_id;
+WHERE jobiqo_org_id = @c_jobiqo_org_id AND {CLIENT_CHANGED};
 """
-    _save(cl, dataset, body, _common(user) + _client_params(jobiqo_org_id, name, job_boards, output_feed))
+    params = _common(user) + _client_params(jobiqo_org_id, name, job_boards, output_feed)
+    if details:
+        fields = _detail_fields({jobiqo_org_id: details})
+        body += _details_sql(fields)
+        params += _details_params({jobiqo_org_id: details}, fields, "edit")
+    _save(cl, dataset, body, params)
 
 
-def set_client_status(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int,
-                      status: str) -> None:
-    """Change a client's status (any status to any other). Mapping rows that point to a client made merged
-    or dissolved are not touched: Problems lists them until an editor moves or retires them."""
+# How the save messages name each field that must come from a list.
+LIST_WORDS = {"ats_platform": "an ATS platform", "client_type": "a client type", "council_tier": "a council tier",
+              "hq_region": "an HQ region", "hq_country": "an HQ country", "tier": "paid or organic",
+              "paid_basis": "a paid basis"}
+
+
+def _detail_fields(details: dict[int, dict]) -> tuple[str, ...]:
+    """The fields being saved: every row must give the same ones, all from config.DETAIL_FIELDS."""
+    keys = {frozenset(d) for d in details.values()}
+    if len(keys) != 1:
+        raise ValueError("every client must give the same detail fields")
+    unknown = sorted(next(iter(keys)) - set(config.DETAIL_FIELDS))
+    if unknown:
+        raise ValueError(f"not a detail field: {unknown}")
+    return tuple(f for f in config.DETAIL_FIELDS if f in next(iter(keys)))
+
+
+def _detail_checks(fields: tuple[str, ...]) -> str:
+    """Rules for the values being saved (in the temp table details_new). A value that is not changing is never
+    refused, so a client keeping an old value off the list can still have its other fields edited; Problems
+    lists the old value."""
+    def bad(f: str, condition: str, message: str) -> str:
+        return _fail("EXISTS (SELECT 1 FROM details_new AS n LEFT JOIN `{ds}.client_details` AS t"
+                     " ON t.jobiqo_org_id = n.jobiqo_org_id"
+                     f" WHERE n.{f} IS NOT NULL AND n.{f} IS DISTINCT FROM t.{f} AND {condition})", message)
+    out = ""
+    for f in fields:
+        if f in config.EDITABLE_LISTS:
+            out += bad(f, f"n.{f} NOT IN (SELECT value FROM `{{ds}}.list_values` WHERE list_name = '{f}')",
+                       f"Choose {LIST_WORDS[f]} from the list.")
+        elif f in config.FIXED_LISTS:
+            out += bad(f, f"n.{f} NOT IN UNNEST(@list_{f})", f"Choose {LIST_WORDS[f]} from the list.")
+        elif f == "government_code":
+            out += bad(f, "NOT REGEXP_CONTAINS(n.government_code, @gov_code_pattern)",
+                       "A government code is E, W, S or N and 8 digits; separate several with a semicolon.")
+        elif f in config.URL_FIELDS:
+            out += bad(f, f"NOT REGEXP_CONTAINS(LOWER(n.{f}), r'^https?://[^ ]+$')",
+                       "A web address starts with http:// or https:// and has no spaces.")
+    if set(config.DATE_FIELDS) <= set(fields):
+        out += _fail("EXISTS (SELECT 1 FROM details_new WHERE paid_from > paid_until)",
+                     "Paid from is after paid until.")
+    return out
+
+
+def _details_sql(fields: tuple[str, ...]) -> str:
+    """Save `fields` for the clients in @d_ids (blank = NULL): check, log real changes, update or insert."""
+    new = []
+    for f in fields:
+        value = f"NULLIF(@d_{f}[OFFSET(o)], '')"
+        new.append(f"CAST({value} AS DATE) AS {f}" if f in config.DATE_FIELDS else f"{value} AS {f}")
+    of = lambda alias: "TO_JSON_STRING(STRUCT(" + ", ".join(f"{alias}.{f}" for f in fields) + "))"  # noqa: E731
+    changed = f"(t.jobiqo_org_id IS NULL OR {of('t')} != {of('n')})"
+    return ("CREATE TEMP TABLE details_new AS SELECT i AS jobiqo_org_id, " + ", ".join(new)
+            + " FROM UNNEST(@d_ids) AS i WITH OFFSET o;\n"
+            + _fail("EXISTS (SELECT 1 FROM details_new WHERE jobiqo_org_id NOT IN"
+                    " (SELECT jobiqo_org_id FROM `{ds}.client_list`))",
+                    "Some of these Jobiqo IDs are not in the client list.")
+            + _detail_checks(fields) + LOG
+            + f"""SELECT CURRENT_TIMESTAMP(), @user, 'client_details', CAST(n.jobiqo_org_id AS STRING), @d_action,
+  TO_JSON(t), TO_JSON(STRUCT({", ".join(f"n.{f} AS {f}" for f in fields)}))
+FROM details_new AS n LEFT JOIN `{{ds}}.client_details` AS t ON t.jobiqo_org_id = n.jobiqo_org_id
+WHERE {changed};
+UPDATE `{{ds}}.client_details` AS t
+SET {", ".join(f"{f} = n.{f}" for f in fields)}, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+FROM details_new AS n
+WHERE n.jobiqo_org_id = t.jobiqo_org_id AND {changed};
+INSERT INTO `{{ds}}.client_details` (jobiqo_org_id, {", ".join(fields)}, updated_at, updated_by)
+SELECT n.*, CURRENT_TIMESTAMP(), @user FROM details_new AS n
+WHERE n.jobiqo_org_id NOT IN (SELECT jobiqo_org_id FROM `{{ds}}.client_details`);
+DROP TABLE details_new;
+""")
+
+
+def _details_params(details: dict[int, dict], fields: tuple[str, ...], action: str) -> list:
+    def text(value) -> str:
+        if value is None or (isinstance(value, float) and value != value):    # None or NaN: blank
+            return ""
+        return value.isoformat() if isinstance(value, date) else " ".join(str(value).split())
+    ids = list(details)
+    return ([IA("d_ids", ids), S("d_action", action), S("gov_code_pattern", config.GOV_CODE_PATTERN)]
+            + [A(f"d_{f}", [text(details[i].get(f)) for i in ids]) for f in fields]
+            + [A(f"list_{f}", values) for f, values in config.FIXED_LISTS.items()])
+
+
+def set_details(cl: bigquery.Client, dataset: str, user: str, details: dict[int, dict],
+                action: str = "edit") -> None:
+    """Set client_details fields for many clients in one checked transaction (the tidy script uses it; the Edit
+    page saves through update_client). Every client gives the same fields, each from config.DETAIL_FIELDS;
+    a blank value becomes NULL, fields not given keep their value. Clients with no client_details row get one.
+    Only real changes are logged, under `action`."""
+    if not details:
+        return
+    fields = _detail_fields(details)
+    _save(cl, dataset, _details_sql(fields), _common(user) + _details_params(details, fields, action))
+
+
+# The client's successors as saved, and as asked for: JSON text (NULL when none) so the two can be compared.
+SUCCESSORS_NOW = ("(SELECT TO_JSON_STRING(ARRAY_AGG(STRUCT(successor_id, change_type, effective_date, note)"
+                  " ORDER BY successor_id)) FROM `{ds}.client_successors` WHERE jobiqo_org_id = @c_jobiqo_org_id)")
+SUCCESSORS_NEW = ("(SELECT TO_JSON_STRING(ARRAY_AGG(STRUCT(s AS successor_id, @change_type AS change_type,"
+                  " @effective_date AS effective_date, @note AS note) ORDER BY s)) FROM UNNEST(@successors) AS s)")
+
+
+def set_client_status(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int, status: str,
+                      successors: list[int] | None = None, change_type: str = "merged",
+                      effective_date: date | None = None, note: str | None = None) -> None:
+    """Change a client's status. A merged client must say what it became: one successor, or more for a split
+    (config.CHANGE_TYPES). Calling this again with status 'merged' on a merged client changes its successors.
+    Leaving 'merged' removes them. Mapping rows are not touched: Problems lists rows that point to a merged or
+    dissolved client until an editor moves them (move_active_mappings) or retires them."""
     if status not in config.CLIENT_STATUSES:
         raise ValueError(status)
+    if change_type not in config.CHANGE_TYPES:
+        raise ValueError(change_type)
+    successors = sorted({int(s) for s in successors or []})
+    if successors and status != "merged":
+        raise ValueError("only a merged client has successors")
+    changed = f"{SUCCESSORS_NOW} IS DISTINCT FROM {SUCCESSORS_NEW}"
     body = _exists("client_list", "jobiqo_org_id = @c_jobiqo_org_id", "That client no longer exists.") \
-        + _fail("EXISTS (SELECT 1 FROM `{ds}.client_list` WHERE jobiqo_org_id = @c_jobiqo_org_id"
-                " AND status = @status)", "The client already has this status.") \
+        + _fail("@status != 'merged' AND EXISTS (SELECT 1 FROM `{ds}.client_list`"
+                " WHERE jobiqo_org_id = @c_jobiqo_org_id AND status = @status)", "The client already has this status.") \
+        + _fail("@status = 'merged' AND IFNULL(ARRAY_LENGTH(@successors), 0) = 0", "Choose the client or clients it became.") \
+        + _fail("@c_jobiqo_org_id IN UNNEST(@successors)", "A client cannot be its own successor.") \
+        + _fail("EXISTS (SELECT 1 FROM UNNEST(@successors) AS s WHERE s NOT IN (SELECT jobiqo_org_id FROM"
+                " `{ds}.client_list` WHERE status NOT IN UNNEST(@gone_statuses)))",
+                "Each client it became must be in the client list, and not merged or dissolved.") \
         + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_list', CAST(jobiqo_org_id AS STRING), 'status',
   TO_JSON(t), TO_JSON(STRUCT(@status AS status))
-FROM `{ds}.client_list` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id;
+FROM `{ds}.client_list` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id AND status != @status;
 UPDATE `{ds}.client_list` SET status = @status, status_since = CURRENT_TIMESTAMP(),
   updated_at = CURRENT_TIMESTAMP(), updated_by = @user
-WHERE jobiqo_org_id = @c_jobiqo_org_id;
+WHERE jobiqo_org_id = @c_jobiqo_org_id AND status != @status;
+""" + LOG + f"""SELECT CURRENT_TIMESTAMP(), @user, 'client_successors', CAST(@c_jobiqo_org_id AS STRING), 'successors',
+  PARSE_JSON({SUCCESSORS_NOW}), PARSE_JSON({SUCCESSORS_NEW})
+FROM UNNEST([1]) WHERE {changed};
+DELETE FROM `{{ds}}.client_successors` WHERE jobiqo_org_id = @c_jobiqo_org_id AND {changed};
+INSERT INTO `{{ds}}.client_successors` (jobiqo_org_id, successor_id, change_type, effective_date, note, added_at,
+  added_by)
+SELECT @c_jobiqo_org_id, s, @change_type, @effective_date, @note, CURRENT_TIMESTAMP(), @user
+FROM UNNEST(@successors) AS s
+WHERE NOT EXISTS (SELECT 1 FROM `{{ds}}.client_successors` WHERE jobiqo_org_id = @c_jobiqo_org_id);
 """
-    _save(cl, dataset, body, _common(user) + [I("c_jobiqo_org_id", jobiqo_org_id), S("status", status)])
+    _save(cl, dataset, body, _common(user) + [
+        I("c_jobiqo_org_id", jobiqo_org_id), S("status", status), IA("successors", successors),
+        S("change_type", change_type), D("effective_date", effective_date),
+        S("note", " ".join((note or "").split()) or None)])
+
+
+def move_active_mappings(cl: bigquery.Client, dataset: str, user: str, from_id: int, to_id: int) -> None:
+    """Move every active mapping row of one client to another (a merged client's rows to its successor)."""
+    body = _fail("@from_id = @to_id", "Choose a different client.") \
+        + _exists("client_list", "jobiqo_org_id = @to_id AND status NOT IN UNNEST(@gone_statuses)",
+                  "That client is not in the client list, or is merged or dissolved.") \
+        + _exists("client_mapping", "jobiqo_org_id = @from_id AND status = 'active'",
+                  "This client has no active mapping rows.") \
+        + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_mapping', mapping_id, 'move', TO_JSON(t),
+  TO_JSON(STRUCT(@to_id AS jobiqo_org_id))
+FROM `{ds}.client_mapping` AS t WHERE jobiqo_org_id = @from_id AND status = 'active';
+UPDATE `{ds}.client_mapping` SET jobiqo_org_id = @to_id, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE jobiqo_org_id = @from_id AND status = 'active';
+"""
+    _save(cl, dataset, body, _common(user) + [I("from_id", from_id), I("to_id", to_id)])
+
+
+def retire_active_mappings(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id: int) -> None:
+    """Retire every active mapping row of one client (a dissolved client's ways in)."""
+    body = _exists("client_mapping", "jobiqo_org_id = @c_jobiqo_org_id AND status = 'active'",
+                   "This client has no active mapping rows.") \
+        + LOG + """SELECT CURRENT_TIMESTAMP(), @user, 'client_mapping', mapping_id, 'retire', TO_JSON(t),
+  TO_JSON(STRUCT('retired' AS status))
+FROM `{ds}.client_mapping` AS t WHERE jobiqo_org_id = @c_jobiqo_org_id AND status = 'active';
+UPDATE `{ds}.client_mapping` SET status = 'retired', updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE jobiqo_org_id = @c_jobiqo_org_id AND status = 'active';
+"""
+    _save(cl, dataset, body, _common(user) + [I("c_jobiqo_org_id", jobiqo_org_id)])
+
+
+def change_jobiqo_id(cl: bigquery.Client, dataset: str, user: str, old_id: int, new_id: int) -> None:
+    """Correct a client's Jobiqo ID. Its details, mapping rows (retired ones too), not-duplicate marks and
+    successor links move with it. The change is logged under both IDs; older log entries stay under the old ID."""
+    if int(new_id) <= 0:
+        raise ValueError("a Jobiqo ID is a positive whole number")
+    swap = lambda c: f"IF({c} = @old_id, @new_id, {c})"  # noqa: E731
+    body = _exists("client_list", "jobiqo_org_id = @old_id", "That client no longer exists.") \
+        + _fail("EXISTS (SELECT 1 FROM `{ds}.client_list` WHERE jobiqo_org_id = @new_id)",
+                "This Jobiqo ID is already in the client list.") \
+        + LOG + """VALUES
+  (CURRENT_TIMESTAMP(), @user, 'client_list', CAST(@old_id AS STRING), 'change id',
+   TO_JSON(STRUCT(@old_id AS jobiqo_org_id)), TO_JSON(STRUCT(@new_id AS jobiqo_org_id))),
+  (CURRENT_TIMESTAMP(), @user, 'client_list', CAST(@new_id AS STRING), 'change id',
+   TO_JSON(STRUCT(@old_id AS jobiqo_org_id)), TO_JSON(STRUCT(@new_id AS jobiqo_org_id)));
+UPDATE `{ds}.client_list` SET jobiqo_org_id = @new_id, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE jobiqo_org_id = @old_id;
+UPDATE `{ds}.client_details` SET jobiqo_org_id = @new_id, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE jobiqo_org_id = @old_id;
+UPDATE `{ds}.client_mapping` SET jobiqo_org_id = @new_id, updated_at = CURRENT_TIMESTAMP(), updated_by = @user
+WHERE jobiqo_org_id = @old_id;
+UPDATE `{ds}.client_successors` SET jobiqo_org_id = @new_id WHERE jobiqo_org_id = @old_id;
+UPDATE `{ds}.client_successors` SET successor_id = @new_id WHERE successor_id = @old_id;
+""" + f"""UPDATE `{{ds}}.not_duplicates`
+SET jobiqo_org_id_a = LEAST({swap('jobiqo_org_id_a')}, {swap('jobiqo_org_id_b')}),
+    jobiqo_org_id_b = GREATEST({swap('jobiqo_org_id_a')}, {swap('jobiqo_org_id_b')})
+WHERE @old_id IN (jobiqo_org_id_a, jobiqo_org_id_b);
+"""
+    _save(cl, dataset, body, _common(user) + [I("old_id", old_id), I("new_id", new_id)])
 
 
 STATUS_UPDATES = "(SELECT i AS jobiqo_org_id, @s_statuses[OFFSET(o)] AS status FROM UNNEST(@s_ids) AS i WITH OFFSET o)"
@@ -308,6 +508,21 @@ INSERT INTO `{ds}.output_feeds` (output_feed, added_at, added_by) VALUES (@v, CU
 """ + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'output_feeds', @v, 'add', NULL, TO_JSON(STRUCT(@v AS output_feed)));
 """
     _save(cl, dataset, body, _common(user) + [S("v", " ".join(name.split()))])
+
+
+def add_list_value(cl: bigquery.Client, dataset: str, user: str, list_name: str, value: str) -> None:
+    """Add a value to one of the lists in config.EDITABLE_LISTS (ATS platforms, client types)."""
+    if list_name not in config.EDITABLE_LISTS:
+        raise ValueError(list_name)
+    body = _fail("@v = ''", "Enter a value.") + _fail(
+        "EXISTS (SELECT 1 FROM `{ds}.list_values` WHERE list_name = @list_name AND LOWER(value) = LOWER(@v))",
+        "That value is already on the list.") + """
+INSERT INTO `{ds}.list_values` (list_name, value, added_at, added_by)
+VALUES (@list_name, @v, CURRENT_TIMESTAMP(), @user);
+""" + LOG + """VALUES (CURRENT_TIMESTAMP(), @user, 'list_values', CONCAT(@list_name, ': ', @v), 'add', NULL,
+  TO_JSON(STRUCT(@list_name AS list_name, @v AS value)));
+"""
+    _save(cl, dataset, body, _common(user) + [S("list_name", list_name), S("v", " ".join(value.split()))])
 
 
 def mark_not_duplicate(cl: bigquery.Client, dataset: str, user: str, jobiqo_org_id_a: int,

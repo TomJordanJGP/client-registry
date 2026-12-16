@@ -117,3 +117,19 @@ def test_scrapes_need_no_key_and_names_may_repeat_by_id():
     assert check(None, "Highmoor Council", "Individual scrape") == []
     assert check("", "Anything", "N8N") == []
     assert check("87777", "Highmoor Council", "Ats client") == []
+
+
+def test_check_details_only_checks_values_that_change():
+    from datetime import date
+
+    from registry.checks import check_details
+    lists = {"ats_platform": ["Jobtrain"], "client_type": ["District council"]}
+    ok = {"ats_platform": "Jobtrain", "client_type": "District council", "council_tier": "Single tier",
+          "hq_country": "England", "government_code": "E07000001; E07000002", "careers_url": "https://x.test/jobs",
+          "paid_from": date(2026, 1, 1), "paid_until": date(2026, 2, 1)}
+    assert check_details({}, ok, lists) == []
+    assert check_details({"hq_country": "UK"}, {"hq_country": "UK"}, lists) == []      # an old value is kept
+    for bad in ({"hq_country": "UK"}, {"ats_platform": "Talos"}, {"council_tier": "Abolished"},
+                {"government_code": "E070001"}, {"careers_url": "www.x.test"},
+                {"paid_from": date(2026, 3, 1), "paid_until": date(2026, 2, 1)}):
+        assert [f.level for f in check_details({}, bad, lists)] == ["block"], bad

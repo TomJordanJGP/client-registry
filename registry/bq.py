@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import date
 from pathlib import Path
 
 import pandas as pd
@@ -43,6 +44,10 @@ def S(name: str, value: str | None) -> bigquery.ScalarQueryParameter:
 
 def I(name: str, value: int | None) -> bigquery.ScalarQueryParameter:  # noqa: E743
     return bigquery.ScalarQueryParameter(name, "INT64", value)
+
+
+def D(name: str, value: date | None) -> bigquery.ScalarQueryParameter:
+    return bigquery.ScalarQueryParameter(name, "DATE", value)
 
 
 def A(name: str, values: Iterable[str]) -> bigquery.ArrayQueryParameter:

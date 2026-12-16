@@ -70,6 +70,26 @@ CREATE TABLE IF NOT EXISTS `{ds}.output_feeds` (
   added_by    STRING    NOT NULL
 );
 
+-- What a merged client became: one row per successor, so a split (one council into two) is two rows.
+-- A client has rows here only while its status is merged.
+CREATE TABLE IF NOT EXISTS `{ds}.client_successors` (
+  jobiqo_org_id  INT64     NOT NULL,
+  successor_id   INT64     NOT NULL,
+  change_type    STRING    NOT NULL,   -- merged or duplicate (config.CHANGE_TYPES)
+  effective_date DATE,
+  note           STRING,
+  added_at       TIMESTAMP NOT NULL,
+  added_by       STRING    NOT NULL
+);
+
+-- Values of the lists the editor can add to on the Lists page (config.EDITABLE_LISTS): ATS platforms, client types.
+CREATE TABLE IF NOT EXISTS `{ds}.list_values` (
+  list_name STRING    NOT NULL,
+  value     STRING    NOT NULL,
+  added_at  TIMESTAMP NOT NULL,
+  added_by  STRING    NOT NULL
+);
+
 -- Pairs of clients an editor has checked and marked as different organisations, so the Problems
 -- page stops showing them as possible duplicates. The smaller Jobiqo ID is always jobiqo_org_id_a.
 CREATE TABLE IF NOT EXISTS `{ds}.not_duplicates` (

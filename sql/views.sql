@@ -2,12 +2,20 @@ CREATE OR REPLACE VIEW `{ds}.master_client_list` AS
 SELECT
   c.jobiqo_org_id, c.jobiqo_org_name, c.job_boards, c.output_feed, c.status,
   COALESCE(c.status_since, c.created_at) AS status_since,
-  d.government_code, d.client_type, d.nation, d.council_tier, d.ats_platform, d.careers_url,
+  d.government_code, d.client_type, d.council_tier, d.ats_platform, d.careers_url,
   COALESCE(d.tier, 'organic') AS tier, d.paid_basis, d.paid_from, d.paid_until, d.hq_street, d.hq_city, d.hq_county, d.hq_postcode, d.hq_region, d.hq_country,
   d.hq_website,
-  m.capture_methods, m.client_ids, m.mapping_rows
+  m.capture_methods, m.client_ids, m.mapping_rows, s.successors
 FROM `{ds}.client_list` AS c
 LEFT JOIN `{ds}.client_details` AS d ON d.jobiqo_org_id = c.jobiqo_org_id
+LEFT JOIN (
+  SELECT s.jobiqo_org_id,
+         STRING_AGG(CONCAT(IFNULL(n.jobiqo_org_name, '?'), ' (', CAST(s.successor_id AS STRING), ')'), '; '
+                    ORDER BY n.jobiqo_org_name) AS successors
+  FROM `{ds}.client_successors` AS s
+  LEFT JOIN `{ds}.client_list` AS n ON n.jobiqo_org_id = s.successor_id
+  GROUP BY s.jobiqo_org_id
+) AS s ON s.jobiqo_org_id = c.jobiqo_org_id
 LEFT JOIN (
   SELECT jobiqo_org_id,
          STRING_AGG(DISTINCT capture_method, ', ' ORDER BY capture_method) AS capture_methods,
@@ -124,4 +132,47 @@ UNION ALL
 SELECT 10, 'Paid from a date after paid until', 'client_details', CAST(d.jobiqo_org_id AS STRING),
        CONCAT(IFNULL(c.jobiqo_org_name, '?'), ': ', CAST(d.paid_from AS STRING), ' to ', CAST(d.paid_until AS STRING))
 FROM `{ds}.client_details` AS d LEFT JOIN c ON c.jobiqo_org_id = d.jobiqo_org_id
-WHERE d.paid_from > d.paid_until;
+WHERE d.paid_from > d.paid_until
+UNION ALL
+SELECT 11, 'Merged, but what it became is not recorded', 'client_list', CAST(c.jobiqo_org_id AS STRING),
+       c.jobiqo_org_name
+FROM c LEFT JOIN `{ds}.client_successors` AS s ON s.jobiqo_org_id = c.jobiqo_org_id
+WHERE c.status = 'merged' AND s.jobiqo_org_id IS NULL
+UNION ALL
+SELECT 11, 'Has a successor but is not merged', 'client_successors', CAST(s.jobiqo_org_id AS STRING),
+       CONCAT(IFNULL(c.jobiqo_org_name, '?'), ' (', IFNULL(c.status, 'not in the client list'), ')')
+FROM `{ds}.client_successors` AS s LEFT JOIN c ON c.jobiqo_org_id = s.jobiqo_org_id
+WHERE IFNULL(c.status, '') != 'merged'
+UNION ALL
+SELECT 11, 'Successor is not in the client list', 'client_successors', CAST(s.jobiqo_org_id AS STRING),
+       CAST(s.successor_id AS STRING)
+FROM `{ds}.client_successors` AS s LEFT JOIN c ON c.jobiqo_org_id = s.successor_id
+WHERE c.jobiqo_org_id IS NULL
+UNION ALL
+SELECT 12, CONCAT(f.label, ' not on the list'), 'client_details', CAST(f.jobiqo_org_id AS STRING),
+       CONCAT(IFNULL(c.jobiqo_org_name, '?'), ': ', f.value)
+FROM (
+  SELECT jobiqo_org_id, 'ATS platform' AS label, ats_platform AS value, ats_platform IN (
+           SELECT value FROM `{ds}.list_values` WHERE list_name = 'ats_platform') AS ok
+  FROM `{ds}.client_details` WHERE ats_platform IS NOT NULL
+  UNION ALL
+  SELECT jobiqo_org_id, 'Client type', client_type, client_type IN (
+           SELECT value FROM `{ds}.list_values` WHERE list_name = 'client_type')
+  FROM `{ds}.client_details` WHERE client_type IS NOT NULL
+  UNION ALL
+  SELECT jobiqo_org_id, 'Council tier', council_tier, council_tier IN ({council_tiers})
+  FROM `{ds}.client_details` WHERE council_tier IS NOT NULL
+  UNION ALL
+  SELECT jobiqo_org_id, 'HQ region', hq_region, hq_region IN ({hq_regions})
+  FROM `{ds}.client_details` WHERE hq_region IS NOT NULL
+  UNION ALL
+  SELECT jobiqo_org_id, 'HQ country', hq_country, hq_country IN ({hq_countries})
+  FROM `{ds}.client_details` WHERE hq_country IS NOT NULL
+) AS f LEFT JOIN c ON c.jobiqo_org_id = f.jobiqo_org_id
+WHERE NOT f.ok
+UNION ALL
+SELECT 13, 'Government code is not an ONS code (E, W, S or N and 8 digits; several separated by ;)',
+       'client_details', CAST(d.jobiqo_org_id AS STRING),
+       CONCAT(IFNULL(c.jobiqo_org_name, '?'), ': ', d.government_code)
+FROM `{ds}.client_details` AS d LEFT JOIN c ON c.jobiqo_org_id = d.jobiqo_org_id
+WHERE d.government_code IS NOT NULL AND NOT REGEXP_CONTAINS(d.government_code, r'{gov_code_pattern}');

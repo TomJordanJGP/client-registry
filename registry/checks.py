@@ -114,3 +114,29 @@ def check_mapping(client_id: str | None, name: str, capture_method: str | None, 
 
 def _owner(row) -> str:
     return "a pending employer" if row["status"] == "pending" else f"Jobiqo ID {row['jobiqo_org_id']}"
+
+
+DETAIL_WORDS = {"ats_platform": "ATS platform", "client_type": "client type", "council_tier": "council tier",
+                "hq_region": "HQ region", "hq_country": "HQ country", "tier": "tier", "paid_basis": "paid basis",
+                "careers_url": "careers URL", "hq_website": "HQ website"}
+
+
+def check_details(before: dict, after: dict, lists: dict[str, list[str]]) -> list[Finding]:
+    """The rules writes.py applies to client_details values, for the form. Only values that change are checked,
+    so an old value that isn't on its list never stops the other fields being saved. `lists` holds the values
+    of config.EDITABLE_LISTS (from the list_values table)."""
+    out: list[Finding] = []
+    for f, value in after.items():
+        if value is None or value == before.get(f):
+            continue
+        allowed = lists.get(f) if f in config.EDITABLE_LISTS else config.FIXED_LISTS.get(f)
+        if allowed is not None and value not in allowed:
+            out.append(Finding("block", f"Choose a {DETAIL_WORDS[f]} from the list."))
+        elif f == "government_code" and not re.fullmatch(config.GOV_CODE_PATTERN, value):
+            out.append(Finding("block", "A government code is E, W, S or N and 8 digits (for example E07000123); "
+                                        "separate several with '; '."))
+        elif f in config.URL_FIELDS and not re.fullmatch(r"https?://\S+", value, flags=re.IGNORECASE):
+            out.append(Finding("block", f"The {DETAIL_WORDS[f]} must start with http:// or https://."))
+    if after.get("paid_from") and after.get("paid_until") and after["paid_from"] > after["paid_until"]:
+        out.append(Finding("block", "Paid from is after paid until."))
+    return out

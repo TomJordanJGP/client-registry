@@ -92,11 +92,14 @@ def test_client_status_new_then_changed_and_merged_clients_take_no_new_rows(bqds
     row = rows(cl, ds, "client_list", "jobiqo_org_id = 9111").iloc[0]
     assert row["status"] == "new" and pd.notna(row["status_since"])        # every new client starts New
 
-    writes.set_client_status(cl, ds, "t", 9111, "merged")      # allowed with an active row: Problems lists it
+    with pytest.raises(RuleError, match="Choose the client or clients it became"):
+        writes.set_client_status(cl, ds, "t", 9111, "merged")
+    writes.set_client_status(cl, ds, "t", 9111, "merged", successors=[9112])   # allowed with an active row
     assert rows(cl, ds, "client_list", "jobiqo_org_id = 9111").iloc[0]["status"] == "merged"
     assert len(rows(cl, ds, "change_log", "row_key = '9111' AND action = 'status'")) == 1
+    writes.set_client_status(cl, ds, "t", 9112, "active")
     with pytest.raises(RuleError, match="already has this status"):
-        writes.set_client_status(cl, ds, "t", 9111, "merged")
+        writes.set_client_status(cl, ds, "t", 9112, "active")
     with pytest.raises(ValueError):
         writes.set_client_status(cl, ds, "t", 9111, "retired")
 
@@ -258,3 +261,157 @@ def test_set_paid_sets_listed_clients_makes_the_rest_organic_and_logs_only_chang
                 {"tier": "paid", "paid_from": date(2026, 2, 1), "paid_until": date(2026, 1, 1)}):
         with pytest.raises(ValueError):
             writes.set_paid(cl, ds, "p4", {9141: bad})
+
+
+def test_update_client_saves_every_detail_field_and_logs_only_real_changes(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9601, "Detail Council", "jobsgopublic", None)       # no details row yet
+    writes.add_list_value(cl, ds, "t", "client_type", "District council")
+    writes.add_list_value(cl, ds, "t", "ats_platform", "Jobtrain")
+    every = {"government_code": "E07000001", "client_type": "District council",
+             "council_tier": "Lower tier (two-tier)", "ats_platform": "Jobtrain",
+             "careers_url": "https://jobs.example.test", "tier": "paid", "paid_basis": "organisation",
+             "paid_from": date(2026, 1, 1), "paid_until": date(2026, 12, 31), "hq_street": "1 Town Hall Square",
+             "hq_city": "Testby", "hq_county": "Testshire", "hq_postcode": "TB1 1AA", "hq_region": "South East",
+             "hq_country": "England", "hq_website": "https://example.test"}
+    assert set(every) == set(config.DETAIL_FIELDS)
+    writes.update_client(cl, ds, "u1", 9601, "Detail Council", "jobsgopublic", None, details=every)
+    got = rows(cl, ds, "client_details", "jobiqo_org_id = 9601").iloc[0]
+    assert {f: got[f] for f in config.DETAIL_FIELDS} == every
+    log = rows(cl, ds, "change_log", "changed_by = 'u1'")
+    assert list(log["table_name"]) == ["client_details"]            # the client_list row didn't change: no entry
+
+    writes.update_client(cl, ds, "u2", 9601, "Detail District Council", "jobsgopublic", None,
+                         details={**every, "hq_city": "Newby", "ats_platform": None})
+    got = rows(cl, ds, "client_details", "jobiqo_org_id = 9601")
+    assert len(got) == 1 and got.iloc[0]["hq_city"] == "Newby" and pd.isna(got.iloc[0]["ats_platform"])
+    assert sorted(rows(cl, ds, "change_log", "changed_by = 'u2'")["table_name"]) == ["client_details", "client_list"]
+    writes.update_client(cl, ds, "u3", 9601, "Detail District Council", "jobsgopublic", None,
+                         details={**every, "hq_city": "Newby", "ats_platform": None})
+    assert rows(cl, ds, "change_log", "changed_by = 'u3'").empty      # nothing changed: nothing logged
+
+
+@pytest.mark.parametrize("bad, message", [
+    ({"client_type": "Not a type"}, "client type from the list"),
+    ({"ats_platform": "Not an ATS"}, "ATS platform from the list"),
+    ({"council_tier": "Abolished"}, "council tier from the list"),
+    ({"hq_region": "Narnia"}, "HQ region from the list"),
+    ({"hq_country": "UK"}, "HQ country from the list"),
+    ({"tier": "gold"}, "paid or organic"),
+    ({"paid_basis": "per job"}, "paid basis from the list"),
+    ({"government_code": "E0700001"}, "government code"),
+    ({"careers_url": "www.example.test"}, "web address"),
+    ({"paid_from": date(2026, 2, 1), "paid_until": date(2026, 1, 1)}, "Paid from is after paid until"),
+])
+def test_detail_values_are_checked_and_a_refused_save_writes_nothing(bqds, bad, message):
+    cl, ds = bqds
+    if rows(cl, ds, "client_list", "jobiqo_org_id = 9602").empty:      # one client for every case
+        writes.add_client(cl, ds, "t", 9602, "Checked Council", "jobsgopublic", None)
+    before = bq.count(cl, ds, "change_log")
+    with pytest.raises(RuleError, match=message):
+        writes.update_client(cl, ds, "t", 9602, "Checked Council Renamed", "jobsgopublic", None, details=bad)
+    assert rows(cl, ds, "client_list", "jobiqo_org_id = 9602").iloc[0]["jobiqo_org_name"] == "Checked Council"
+    assert bq.count(cl, ds, "change_log") == before
+
+
+def test_an_old_value_off_the_list_is_kept_while_other_fields_change(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9603, "Legacy Council", "jobsgopublic", None)
+    writes.set_hq_addresses(cl, ds, "t", {9603: {"hq_country": "UK"}})     # an old value, as loaded before the lists
+    writes.update_client(cl, ds, "t", 9603, "Legacy Council", "jobsgopublic", None,
+                         details={"hq_country": "UK", "hq_city": "Oldtown"})
+    assert rows(cl, ds, "client_details", "jobiqo_org_id = 9603").iloc[0]["hq_city"] == "Oldtown"
+
+
+def test_set_details_changes_many_clients_and_checks_the_fields(bqds):
+    cl, ds = bqds
+    for i in (9611, 9612):
+        writes.add_client(cl, ds, "t", i, f"Tidy Body {i}", "jobsgopublic", None)
+    writes.set_details(cl, ds, "tidy", {9611: {"hq_country": "Scotland"}, 9612: {"hq_country": "Wales"}},
+                       action="tidy")
+    got = rows(cl, ds, "client_details", "jobiqo_org_id IN (9611, 9612)").set_index("jobiqo_org_id")
+    assert got["hq_country"].to_dict() == {9611: "Scotland", 9612: "Wales"}
+    assert set(rows(cl, ds, "change_log", "changed_by = 'tidy' AND action = 'tidy'")["row_key"]) == {"9611", "9612"}
+    with pytest.raises(ValueError):
+        writes.set_details(cl, ds, "tidy", {9611: {"hq_country": "Scotland"}, 9612: {"hq_city": "Cardiff"}})
+    with pytest.raises(ValueError):
+        writes.set_details(cl, ds, "tidy", {9611: {"nation": "Scotland"}})
+
+
+def test_merged_client_records_its_successors_and_its_rows_move(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9621, "Old County Council", "jobsgopublic", None,
+                      mapping=NewMapping("96201", "Old County Council", "Ats client"))
+    writes.add_mapping(cl, ds, "t", "96202", "Old County Schools", "Ats client", 9621)
+    for i, name in ((9622, "North Unitary"), (9623, "West Unitary")):
+        writes.add_client(cl, ds, "t", i, name, "jobsgopublic", None)
+
+    with pytest.raises(RuleError, match="its own successor"):
+        writes.set_client_status(cl, ds, "t", 9621, "merged", successors=[9621])
+    with pytest.raises(RuleError, match="must be in the client list"):
+        writes.set_client_status(cl, ds, "t", 9621, "merged", successors=[1])
+    writes.set_client_status(cl, ds, "t", 9621, "merged", successors=[9623, 9622],   # a split: two successors
+                             effective_date=date(2021, 4, 1), note="Split into two unitaries")
+    succ = rows(cl, ds, "client_successors", "jobiqo_org_id = 9621")
+    assert sorted(succ["successor_id"]) == [9622, 9623] and set(succ["change_type"]) == {"merged"}
+    assert len(rows(cl, ds, "change_log", "row_key = '9621' AND action = 'successors'")) == 1
+
+    writes.set_client_status(cl, ds, "t", 9621, "merged", successors=[9622])     # change what it became
+    assert list(rows(cl, ds, "client_successors", "jobiqo_org_id = 9621")["successor_id"]) == [9622]
+    writes.set_client_status(cl, ds, "t", 9621, "merged", successors=[9622])     # same again: nothing logged
+    assert len(rows(cl, ds, "change_log", "row_key = '9621' AND action = 'successors'")) == 2
+    assert len(rows(cl, ds, "change_log", "row_key = '9621' AND action = 'status'")) == 1
+
+    with pytest.raises(RuleError, match="merged or dissolved"):
+        writes.move_active_mappings(cl, ds, "t", 9622, 9621)                      # not onto a merged client
+    writes.move_active_mappings(cl, ds, "t", 9621, 9622)
+    moved = rows(cl, ds, "client_mapping", "client_id IN ('96201', '96202')")
+    assert set(moved["jobiqo_org_id"]) == {9622}
+    assert len(rows(cl, ds, "change_log", "action = 'move' AND changed_by = 't'")) == 2
+    with pytest.raises(RuleError, match="no active mapping rows"):
+        writes.move_active_mappings(cl, ds, "t", 9621, 9622)
+
+    writes.set_client_status(cl, ds, "t", 9621, "dormant")                        # no longer merged: links go
+    assert rows(cl, ds, "client_successors", "jobiqo_org_id = 9621").empty
+
+
+def test_retire_all_rows_of_a_dissolved_client(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9631, "Closed Trust", "jobsgopublic", None,
+                      mapping=NewMapping("96301", "Closed Trust", "Ats client"))
+    writes.set_client_status(cl, ds, "t", 9631, "dissolved")
+    writes.retire_active_mappings(cl, ds, "t", 9631)
+    assert set(rows(cl, ds, "client_mapping", "client_id = '96301'")["status"]) == {"retired"}
+
+
+def test_change_jobiqo_id_moves_everything_and_refuses_an_id_in_use(bqds):
+    cl, ds = bqds
+    writes.add_client(cl, ds, "t", 9641, "Wrong ID Council", "jobsgopublic", None,
+                      mapping=NewMapping("96401", "Wrong ID Council", "Ats client"))
+    writes.add_client(cl, ds, "t", 9642, "Neighbour Council", "jobsgopublic", None)
+    writes.add_client(cl, ds, "t", 9643, "Gone Council", "jobsgopublic", None)
+    writes.set_hq_addresses(cl, ds, "t", {9641: {"hq_city": "Rightby"}})
+    writes.mark_not_duplicate(cl, ds, "t", 9641, 9642)
+    writes.set_client_status(cl, ds, "t", 9643, "merged", successors=[9641])
+
+    with pytest.raises(RuleError, match="already in the client list"):
+        writes.change_jobiqo_id(cl, ds, "t", 9641, 9642)
+    writes.change_jobiqo_id(cl, ds, "t", 9641, 9649)
+    assert rows(cl, ds, "client_list", "jobiqo_org_id = 9641").empty
+    assert rows(cl, ds, "client_list", "jobiqo_org_id = 9649").iloc[0]["jobiqo_org_name"] == "Wrong ID Council"
+    assert rows(cl, ds, "client_details", "jobiqo_org_id = 9649").iloc[0]["hq_city"] == "Rightby"
+    assert rows(cl, ds, "client_mapping", "client_id = '96401'").iloc[0]["jobiqo_org_id"] == 9649
+    pair = rows(cl, ds, "not_duplicates", "jobiqo_org_id_b = 9649 OR jobiqo_org_id_a = 9649").iloc[0]
+    assert (pair["jobiqo_org_id_a"], pair["jobiqo_org_id_b"]) == (9642, 9649)      # still smaller first
+    assert rows(cl, ds, "client_successors", "jobiqo_org_id = 9643").iloc[0]["successor_id"] == 9649
+    assert len(rows(cl, ds, "change_log", "action = 'change id' AND row_key IN ('9641', '9649')")) == 2
+
+
+def test_list_values_can_be_added_once(bqds):
+    cl, ds = bqds
+    writes.add_list_value(cl, ds, "t", "ats_platform", "Test  ATS")
+    with pytest.raises(RuleError, match="already on the list"):
+        writes.add_list_value(cl, ds, "t", "ats_platform", "test ats")
+    writes.add_list_value(cl, ds, "t", "client_type", "Test ATS")                  # another list: fine
+    with pytest.raises(ValueError):
+        writes.add_list_value(cl, ds, "t", "nation", "Wales")
