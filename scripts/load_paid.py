@@ -95,7 +95,8 @@ LEFT JOIN `{config.ds(dataset)}.client_details` AS d USING (jobiqo_org_id)""").s
         return
     writes.set_paid(cl, dataset, WHO, paid)
     counts = bq.read(cl, f"SELECT tier, COUNT(*) AS n FROM `{config.ds(dataset)}.master_client_list` GROUP BY tier")
-    print(f"\nSaved. Tiers in {dataset}: {{t: int(n) for t, n in zip(counts['tier'], counts['n'])}}")
+    tiers = {t: int(n) for t, n in zip(counts["tier"], counts["n"])}
+    print(f"\nSaved. Tiers in {dataset}: {tiers}")
 
 
 if __name__ == "__main__":

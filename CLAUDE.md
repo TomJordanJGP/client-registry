@@ -22,12 +22,10 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
 - **HQ addresses (14 Dec):** `scripts/load_hq.py` filled 47 from the HQ sheet, then 111 found by web research
   (internal/hq/research/): 1,180 clients with an address, 1,052 of 1,056 active. Still missing: 4106, 5694, 5707
   (name too ambiguous) and 4612 (city only, no postcode).
-- **Paid fields (14 Dec; schema live 16 Dec, data DEV only):** Stevie's tier (paid/organic), paid_basis (organisation/advert), paid_from,
+- **Paid fields (14 Dec; LIVE 16 Dec):** Stevie's tier (paid/organic), paid_basis (organisation/advert), paid_from,
   paid_until replace the never-filled paid_feed. `scripts/load_paid.py` loads the full list of paying clients
   (internal/paid/: HubSpot closed-won deals Dec 2025-Dec 2026, dates estimated from deal names); everyone else
   is organic. Problems rule 10 flags paid clients whose contract has ended. Dev: 98 paid, 2,585 organic.
-  Live needs `create_dataset.py --dataset client_registry` then `load_paid.py --live --apply`, BEFORE pushing
-  (the app's Paid columns need the new view).
 
 - **Every field editable (LIVE 16 Dec):** Edit → Client is one form for every client and detail field, plus
   status with what a merged client became (`client_successors`), Move all / Retire all, and Change Jobiqo ID. ATS
@@ -35,7 +33,7 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   fixed in config. `nation` dropped: `hq_country` holds the UK nation. Problems rules 11-13. `tidy_details.py`
   applied on dev and live (1,314 changes each, live = dev). Live problems after: 241 (49 merged clients with no
   successor, 109 ATS rows on merged/dissolved clients, 80 no capture method, 2 no job boards, 1 missing code).
-  The paid fields' schema is live, but `load_paid.py --live` has NOT been run: every live client reads organic.
+  Paid load LIVE 16 Dec (`internal/paid/paid_load_2026-12-14.csv`): 98 paid, 2,586 organic, live = dev.
 
 ## Where it lives
 
