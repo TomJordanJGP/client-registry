@@ -35,11 +35,11 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   successor, 109 ATS rows on merged/dissolved clients, 80 no capture method, 2 no job boards, 1 missing code).
   Paid load LIVE 16 Dec (`internal/paid/paid_load_2026-12-14.csv`): 98 paid, 2,586 organic, live = dev.
 
-- **Non-council government codes (16 Dec, DEV only):** `government_code` now takes a council's ONS code or a
-  register ID ("URN: 146368", "CHC: 1128267"; prefixes in `config.GOV_ID_SCHEMES`). The first load had read only
-  the 544 council codes; `scripts/load_gov_ids.py` loads the 2,012 from the workbook's Government IDs sheet (= the
-  "Client Government IDs (non-council)" file). Dev: 2,556 clients with a code, rule 13 = 0. Live waits for Tom's
-  review of `internal/gov_ids/gov_ids_client_registry_2026-12-16_090853.md`, then create_dataset, load, push.
+- **Non-council government codes (LIVE 16 Dec):** `government_code` takes a council's ONS code or a register ID
+  ("URN: 146368", "CHC: 1128267"; prefixes in `config.GOV_ID_SCHEMES`). The first load had read only the 544 council
+  codes; `scripts/load_gov_ids.py` loaded the 2,012 from the workbook's Government IDs sheet (= the "Client Government
+  IDs (non-council)" file) on dev and live: 2,556 clients with a code, live = dev, rule 13 = 0. The 127 Low-confidence
+  rows had no ID and stay blank.
 
 ## Where it lives
 
