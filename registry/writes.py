@@ -246,7 +246,7 @@ def _detail_checks(fields: tuple[str, ...]) -> str:
             out += bad(f, f"n.{f} NOT IN UNNEST(@list_{f})", f"Choose {LIST_WORDS[f]} from the list.")
         elif f == "government_code":
             out += bad(f, "NOT REGEXP_CONTAINS(n.government_code, @gov_code_pattern)",
-                       "A government code is E, W, S or N and 8 digits; separate several with a semicolon.")
+                       "A government code is an ONS code (E07000123) or a register ID (URN: 146368); separate several with a semicolon.")
         elif f in config.URL_FIELDS:
             out += bad(f, f"NOT REGEXP_CONTAINS(LOWER(n.{f}), r'^https?://[^ ]+$')",
                        "A web address starts with http:// or https:// and has no spaces.")

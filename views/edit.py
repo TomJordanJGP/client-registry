@@ -106,8 +106,9 @@ def details_form(before: dict, k: str) -> dict:
     with a:
         after["government_code"] = form_parts.text_value(
             "Government code", before["government_code"], k + "gov",
-            help="The ONS code, for example E07000123. A shared-service account has one per council, "
-                 "separated by '; '. Helps find duplicates and check the organisation still exists.")
+            help="A council's ONS code (E07000123), or a register ID for anyone else, such as URN: 146368 or "
+                 "CHC: 1128267 (the prefixes are on How it works). Separate several with '; '. Helps find "
+                 "duplicates and check the organisation still exists.")
         after["client_type"] = form_parts.list_choice("Client type", lists["client_type"], before["client_type"],
                                                       k + "type", help="Add types on the Lists page.")
         after["council_tier"] = form_parts.list_choice("Council tier", config.COUNCIL_TIERS,

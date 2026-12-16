@@ -68,7 +68,8 @@ def _insert_bad_rows(cl, ds):
     bq.run(cl, bq.render(                                  # rules 12 and 13: values off their lists, a bad code
         "INSERT INTO `{ds}.client_details` (jobiqo_org_id, government_code, ats_platform, client_type, council_tier,"
         " hq_region, hq_country, updated_at, updated_by) VALUES (7, 'E0700001', 'Nope', 'Nope', 'Abolished',"
-        " 'Narnia', 'UK', CURRENT_TIMESTAMP(), 't')", ds))
+        " 'Narnia', 'UK', CURRENT_TIMESTAMP(), 't'), (9, 'URN: 146368', NULL, NULL, NULL, NULL, NULL,"
+        " CURRENT_TIMESTAMP(), 't')", ds))                # a register ID is a good code
     bq.run(cl, bq.render(                                  # rule 11: 6 is merged with no successor; 9 isn't merged
         "INSERT INTO `{ds}.client_successors` (jobiqo_org_id, successor_id, change_type, added_at, added_by)"
         " VALUES (9, 88, 'merged', CURRENT_TIMESTAMP(), 't')", ds))

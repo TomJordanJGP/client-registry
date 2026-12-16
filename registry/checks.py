@@ -133,8 +133,8 @@ def check_details(before: dict, after: dict, lists: dict[str, list[str]]) -> lis
         if allowed is not None and value not in allowed:
             out.append(Finding("block", f"Choose a {DETAIL_WORDS[f]} from the list."))
         elif f == "government_code" and not re.fullmatch(config.GOV_CODE_PATTERN, value):
-            out.append(Finding("block", "A government code is E, W, S or N and 8 digits (for example E07000123); "
-                                        "separate several with '; '."))
+            out.append(Finding("block", "A government code is an ONS code (E07000123) or a register ID such as "
+                                        "URN: 146368 (prefixes on How it works); separate several with '; '."))
         elif f in config.URL_FIELDS and not re.fullmatch(r"https?://\S+", value, flags=re.IGNORECASE):
             out.append(Finding("block", f"The {DETAIL_WORDS[f]} must start with http:// or https://."))
     if after.get("paid_from") and after.get("paid_until") and after["paid_from"] > after["paid_until"]:

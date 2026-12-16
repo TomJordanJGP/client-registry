@@ -89,8 +89,24 @@ ORG_FIELDS = ("government_code", "client_type", "council_tier", "ats_platform", 
 DETAIL_FIELDS = ORG_FIELDS + PAID_FIELDS + HQ_FIELDS
 DATE_FIELDS = ("paid_from", "paid_until")
 URL_FIELDS = ("careers_url", "hq_website")
-# One or more ONS (GSS) codes; a shared-service account holds one per council, separated by "; ".
-GOV_CODE_PATTERN = r"^[EWSN][0-9]{8}(; [EWSN][0-9]{8})*$"
+# The registers a non-council client's government code can come from: prefix -> what it covers.
+GOV_ID_SCHEMES = {
+    "URN": "Schools, nurseries and PRUs (Get Information about Schools)",
+    "GIAS UID": "Academy trusts, federations and school sponsors (Get Information about Schools)",
+    "UKPRN": "Universities and colleges (UK Register of Learning Providers)",
+    "ODS": "NHS trusts and other NHS bodies (NHS Organisation Data Service)",
+    "GOVUK": "Departments, agencies and regulators (GOV.UK organisations)",
+    "RSH": "Housing associations in England (Regulator of Social Housing)",
+    "CHC": "Charities in England and Wales (Charity Commission)",
+    "OSCR": "Charities in Scotland (Scottish Charity Regulator)",
+    "CCNI": "Charities in Northern Ireland (Charity Commission for Northern Ireland)",
+    "CRN": "Companies (Companies House)",
+    "FCA": "Mutuals and co-operatives (FCA Mutuals Public Register)",
+}
+# One ID: a council's ONS (GSS) code, or a register prefix and its number, e.g. "URN: 146368".
+_GOV_ID = r"(?:[EWSN][0-9]{8}|(?:" + "|".join(GOV_ID_SCHEMES) + r"): [A-Z0-9]+)"
+# One or more IDs separated by "; " (a shared-service account holds one per council).
+GOV_CODE_PATTERN = rf"^{_GOV_ID}(?:; {_GOV_ID})*$"
 
 # Lists the editor can add to on the Lists page (held in the list_values table): field -> heading.
 EDITABLE_LISTS = {"ats_platform": "ATS platforms", "client_type": "Client types"}

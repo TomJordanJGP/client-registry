@@ -35,6 +35,12 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   successor, 109 ATS rows on merged/dissolved clients, 80 no capture method, 2 no job boards, 1 missing code).
   Paid load LIVE 16 Dec (`internal/paid/paid_load_2026-12-14.csv`): 98 paid, 2,586 organic, live = dev.
 
+- **Non-council government codes (16 Dec, DEV only):** `government_code` now takes a council's ONS code or a
+  register ID ("URN: 146368", "CHC: 1128267"; prefixes in `config.GOV_ID_SCHEMES`). The first load had read only
+  the 544 council codes; `scripts/load_gov_ids.py` loads the 2,012 from the workbook's Government IDs sheet (= the
+  "Client Government IDs (non-council)" file). Dev: 2,556 clients with a code, rule 13 = 0. Live waits for Tom's
+  review of `internal/gov_ids/gov_ids_client_registry_2026-12-16_090853.md`, then create_dataset, load, push.
+
 ## Where it lives
 
 - GCP project `site-monitoring-421401`, location EU.
@@ -58,6 +64,8 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   status list Tom reviewed, after he approved the same load on dev), `scripts/load_hq.py --live` (HQ addresses
   from the HQ sheet saved as CSV; fills clients with no address only), `scripts/load_paid.py --live` (a paid
   list Tom approved on dev), `scripts/tidy_details.py --live` (the details tidy, after Tom approved its report),
+  `scripts/load_gov_ids.py --live` (non-council government IDs, after Tom approved its report; fills clients with
+  no code only),
   `scripts/create_dataset.py --dataset client_registry` (schema and views; safe to rerun) and the deployed app
   touch live.
 - The registry never calls Jobiqo. Jobiqo links open in the user's own browser.

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
+from registry import config
 from views import data
 
 WHAT_IT_IS = """
@@ -37,7 +38,7 @@ Every field, what it is for, and where its value comes from. Editors change all 
 
 | Field | What it is for | Value |
 |---|---|---|
-| Government code | The ONS code: helps find duplicates and check the organisation still exists | E, W, S or N and 8 digits; a shared-service account has one per council, separated by "; " |
+| Government code | Its official ID: helps find duplicates and check the organisation still exists | A council's ONS code (E07000123), or a register ID for anyone else (URN: 146368; see Government codes below). Several are separated by "; " |
 | Client type | What kind of body it is | From the client types list (Lists) |
 | Council tier | Single, upper or lower tier | Fixed list: Single tier, Upper tier (two-tier), Lower tier (two-tier) |
 | ATS platform | The recruitment system it uses | From the ATS platforms list (Lists) |
@@ -73,6 +74,9 @@ Every field, what it is for, and where its value comes from. Editors change all 
 A client with two ways in (an ATS and the Civil Service scrape, say) has two mapping rows. The client list
 shows all of a client's capture methods together.
 """
+
+GOV_CODES = ("A council has its ONS code, such as E07000123. Anyone else has the ID from the register that covers them, written as the register's prefix, a colon and the number, such as URN: 146368. Where more than one register fits, the first in this list wins.\n\n| Prefix | Who it covers |\n|---|---|\n"
+             + "\n".join(f"| {prefix} | {who} |" for prefix, who in config.GOV_ID_SCHEMES.items()))
 
 CLIENT_ID = """
 What goes in **Client_ID** depends on the capture method:
@@ -167,6 +171,8 @@ def page() -> None:
     st.markdown(WHAT_IT_IS)
     st.subheader("The fields")
     st.markdown(FIELDS)
+    st.subheader("Government codes")
+    st.markdown(GOV_CODES)
     st.subheader("Client_ID")
     st.markdown(CLIENT_ID)
     st.subheader("Status")

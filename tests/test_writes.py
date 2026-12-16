@@ -282,12 +282,15 @@ def test_update_client_saves_every_detail_field_and_logs_only_real_changes(bqds)
     assert list(log["table_name"]) == ["client_details"]            # the client_list row didn't change: no entry
 
     writes.update_client(cl, ds, "u2", 9601, "Detail District Council", "jobsgopublic", None,
-                         details={**every, "hq_city": "Newby", "ats_platform": None})
+                         details={**every, "hq_city": "Newby", "ats_platform": None,
+                                  "government_code": "URN: 146368; CHC: 1128267"})
     got = rows(cl, ds, "client_details", "jobiqo_org_id = 9601")
     assert len(got) == 1 and got.iloc[0]["hq_city"] == "Newby" and pd.isna(got.iloc[0]["ats_platform"])
+    assert got.iloc[0]["government_code"] == "URN: 146368; CHC: 1128267"       # a register ID passes the check
     assert sorted(rows(cl, ds, "change_log", "changed_by = 'u2'")["table_name"]) == ["client_details", "client_list"]
     writes.update_client(cl, ds, "u3", 9601, "Detail District Council", "jobsgopublic", None,
-                         details={**every, "hq_city": "Newby", "ats_platform": None})
+                         details={**every, "hq_city": "Newby", "ats_platform": None,
+                                  "government_code": "URN: 146368; CHC: 1128267"})
     assert rows(cl, ds, "change_log", "changed_by = 'u3'").empty      # nothing changed: nothing logged
 
 
@@ -300,6 +303,7 @@ def test_update_client_saves_every_detail_field_and_logs_only_real_changes(bqds)
     ({"tier": "gold"}, "paid or organic"),
     ({"paid_basis": "per job"}, "paid basis from the list"),
     ({"government_code": "E0700001"}, "government code"),
+    ({"government_code": "CHARITY: 123"}, "government code"),
     ({"careers_url": "www.example.test"}, "web address"),
     ({"paid_from": date(2026, 2, 1), "paid_until": date(2026, 1, 1)}, "Paid from is after paid until"),
 ])

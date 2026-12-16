@@ -171,7 +171,7 @@ FROM (
 ) AS f LEFT JOIN c ON c.jobiqo_org_id = f.jobiqo_org_id
 WHERE NOT f.ok
 UNION ALL
-SELECT 13, 'Government code is not an ONS code (E, W, S or N and 8 digits; several separated by ;)',
+SELECT 13, 'Government code is not an ONS code or a register ID (such as URN: 146368)',
        'client_details', CAST(d.jobiqo_org_id AS STRING),
        CONCAT(IFNULL(c.jobiqo_org_name, '?'), ': ', d.government_code)
 FROM `{ds}.client_details` AS d LEFT JOIN c ON c.jobiqo_org_id = d.jobiqo_org_id

@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from registry import config
 from registry.checks import check_mapping, check_new_client, parse_jobiqo_id, similar_names
@@ -133,3 +134,14 @@ def test_check_details_only_checks_values_that_change():
                 {"government_code": "E070001"}, {"careers_url": "www.x.test"},
                 {"paid_from": date(2026, 3, 1), "paid_until": date(2026, 2, 1)}):
         assert [f.level for f in check_details({}, bad, lists)] == ["block"], bad
+
+
+@pytest.mark.parametrize("code, ok", [
+    ("E07000123", True), ("E07000001; E07000002", True), ("URN: 146368", True), ("GIAS UID: 4106", True),
+    ("CHC: 1128267; OSCR: SC040457", True), ("ODS: RJ1", True), ("URN: 141276; URN: 141224", True),
+    ("E070001", False), ("URN 146368", False), ("urn: 146368", False), ("XYZ: 123", False), ("URN: ", False),
+    ("URN: 1463 68", False), ("E07000001;E07000002", False), ("URN: 146368;", False),
+])
+def test_government_code_takes_ons_codes_and_register_ids(code, ok):
+    import re
+    assert bool(re.fullmatch(config.GOV_CODE_PATTERN, code)) is ok
