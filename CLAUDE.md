@@ -40,6 +40,15 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   codes; `scripts/load_gov_ids.py` loaded the 2,012 from the workbook's Government IDs sheet (= the "Client Government
   IDs (non-council)" file) on dev and live: 2,556 clients with a code, live = dev, rule 13 = 0. The 127 Low-confidence
   rows had no ID and stay blank.
+- **Sources sheet (LIVE 16 Dec):** capture method = where the jobs come from. Renamed: ATS, ATS (via API), ATS (via
+  feed), ATS (via n8n) (n8n posting into the ATS), Tribepad feed. `scripts/apply_sources.py` applied the "sources"
+  tab (every client with jobs on 8 Dec; copy in internal/sources_check/): legacy ATS rows on scraped clients became
+  Individual scrape, Tribepad clients got Tribepad feed rows, output feeds follow the sheet (ATS clients not on it:
+  ATS Organic Feed if "Organic" on the Organisation list, else JGP ATS), 4 dormant clients with jobs made active.
+  A blank tier now means "not set": ATS clients that aren't paid or Organic had it cleared (live: 98 paid, 684
+  organic, 1,902 not set). Live = dev; vs the sheet: methods 0, statuses 0, feeds 10 (all on clients with several
+  feed files). Left for Tom: those 9 clients' output feed. ATS (via n8n) keeps key type optional until 5812 and
+  5813 (dormant, no ATS account) get one.
 
 ## Where it lives
 
@@ -65,7 +74,8 @@ The single source of truth for JGP's clients (Jobiqo organisations) and for how 
   from the HQ sheet saved as CSV; fills clients with no address only), `scripts/load_paid.py --live` (a paid
   list Tom approved on dev), `scripts/tidy_details.py --live` (the details tidy, after Tom approved its report),
   `scripts/load_gov_ids.py --live` (non-council government IDs, after Tom approved its report; fills clients with
-  no code only),
+  no code only), `scripts/apply_sources.py --live` (methods, output feeds, ATS clients' tier and statuses from the
+  sources sheet, after Tom approved the dev run),
   `scripts/create_dataset.py --dataset client_registry` (schema and views; safe to rerun) and the deployed app
   touch live.
 - The registry never calls Jobiqo. Jobiqo links open in the user's own browser.
